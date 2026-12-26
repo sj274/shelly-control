@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shelly Control</title>
-<meta name="application-version" content="PWA 2">
+<meta name="application-version" content="PWA 3">
 <meta name="theme-color" content="#192631">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -357,7 +357,7 @@ html[data-theme="dark"] :is(.place-bar,.channel-panel,.advanced-content,.price-d
 
 
 /* PWA 2: compact phone dashboard. Desktop layout and stored card sizes are unchanged. */
-.mobile-edit-hint,.mobile-card-position,.mobile-spot-summary,.mobile-spot-selection{display:none}
+.mobile-edit-hint,.mobile-row-arrow,.mobile-spot-summary,.mobile-spot-selection{display:none}
 @media (max-width:600px){
   main.dashboard-home{margin:6px auto;padding:0 6px}
   main.dashboard-home .topbar{gap:6px;margin:6px 0}
@@ -394,7 +394,7 @@ html[data-theme="dark"] :is(.place-bar,.channel-panel,.advanced-content,.price-d
   #dashboardGrid .tile-edit-controls{order:-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;border-top:0;border-bottom:1px solid #9aabba;padding:0 0 6px;margin:0 0 4px;align-items:stretch}
   #dashboardGrid .tile-edit-controls button{min-width:0;min-height:42px;width:100%;padding:5px;font-size:18px;touch-action:manipulation}
   #dashboardGrid .tile-edit-controls select[data-action="size"]{display:none}
-  #dashboardGrid .tile-edit-controls .mobile-card-position{display:block;grid-column:1/-1;width:100%;min-width:0;max-width:100%;min-height:40px;box-sizing:border-box;font-size:12px;padding:5px}
+  #dashboardGrid .tile-edit-controls .mobile-row-arrow{display:block}
   #dashboardGrid .device-rename-panel .rename-action,#dashboardGrid .device-actions .rename-action{font-size:11px;padding:7px 5px;min-height:38px;white-space:normal;overflow-wrap:anywhere}
   #dashboardGrid .device-place-control select{min-height:38px;padding:5px;font-size:12px}
   #dashboardTools .desktop-edit-hint{display:none}
@@ -417,10 +417,27 @@ html[data-theme="dark"] :is(.place-bar,.channel-panel,.advanced-content,.price-d
   html[data-theme="dark"] .mobile-spot-summary>div{background:#293847;color:#e3eaf0}
 }
 
+
+/* PWA 3: frequent actions at the top, display preferences at the bottom. */
+.top-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;margin-left:auto}
+.top-actions button{margin:0;white-space:nowrap;min-height:36px}
+.app-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:15px 0 8px;padding:10px 0;border-top:1px solid #dce2e8}
+.app-footer .preferences{gap:6px;flex-wrap:wrap}
+.app-footer button,.app-footer select{min-height:36px;margin:0;font-size:12px}
+#dashboardTools #finishDashboardBtn{background:#1769aa;color:#fff}
+#dashboardTools #finishDashboardBtn:hover{background:#14598f}
+html[data-theme="dark"] .app-footer{border-color:#455a6b}
+@media (max-width:600px){
+  .top-actions{gap:4px}
+  .top-actions button{min-height:38px;font-size:12px;padding:6px 7px}
+  .app-footer{margin:10px 2px 6px;padding:8px 0;gap:6px}
+  .app-footer .preferences select,.app-footer .preferences button{min-height:38px;padding:7px}
+  .app-footer #editDashboardBtn{min-height:38px}
+}
+
 </style></head><body><main>
-<div class="topbar"><h1>Shelly-ohjaus</h1><div class="preferences">
-<select id="uiLanguage" aria-label="Kieli / Language"><option value="fi">Suomi</option><option value="en">English</option></select>
-<button id="uiTheme" type="button" class="secondary" aria-label="Tumma / vaalea teema">Tumma teema</button>
+<div class="topbar"><h1>Shelly-ohjaus</h1><div id="homeTopActions" class="top-actions hidden">
+<button id="refreshBtn" class="compact-action" type="button" title="Päivitä laitteiden yhteystiedot, lämpömittarit ja spot-hinnat">↻ Päivitä</button><button id="logoutBtn" class="quiet-action" type="button">Kirjaudu ulos</button>
 </div></div>
 <section id="loginCard" class="card"><h2>Kirjaudu sisään</h2>
 <label>Sähköposti</label><input id="email" type="email" autocomplete="username">
@@ -429,9 +446,8 @@ html[data-theme="dark"] :is(.place-bar,.channel-panel,.advanced-content,.price-d
 <div id="app" class="hidden">
 <div id="homePage">
 <section class="card dashboard-shell">
-<div class="section-heading"><div class="section-actions"><button id="editDashboardBtn" class="compact-action" type="button" aria-pressed="false">Muokkaa sivua</button><button id="refreshBtn" class="compact-action" title="Päivitä laitteiden yhteystiedot, lämpömittarit ja spot-hinnat">↻ Päivitä</button><button id="logoutBtn" class="quiet-action">Kirjaudu ulos</button></div></div>
 <div class="place-bar"><div id="placeTabs" class="section-actions" aria-label="Valitse käyttöpaikka"></div><div id="placeActions" class="place-actions hidden"><button id="addPlaceBtn" type="button" class="compact-action">+ Lisää käyttöpaikka</button><button id="renamePlaceBtn" type="button" class="compact-action">Nimeä paikka</button><button id="deletePlaceBtn" type="button" class="quiet-action">Poista paikka</button></div></div>
-<div id="dashboardTools" class="dashboard-tools hidden"><span class="desktop-edit-hint">Järjestä kortteja, muuta kokoa tai valitse laitteen käyttöpaikka.</span><span class="mobile-edit-hint">Valitse kortin paikka (1, 2, 3…) tai käytä nuolia. Kaksi korttia rinnakkain.</span><button id="resetDashboardBtn" type="button" class="compact-action">Palauta järjestys ja koot</button></div>
+<div id="dashboardTools" class="dashboard-tools hidden"><span class="desktop-edit-hint">Järjestä kortteja, muuta kokoa tai valitse laitteen käyttöpaikka.</span><span class="mobile-edit-hint">Siirrä kortteja nuolilla. Ylös ja alas vaihtavat paikkaa saman sarakkeen kortin kanssa.</span><div class="section-actions"><button id="resetDashboardBtn" type="button" class="compact-action">Palauta järjestys ja koot</button><button id="finishDashboardBtn" type="button" class="compact-action">Valmis</button></div></div>
 <div id="dashboardGrid" class="dashboard-grid" aria-label="Laitteet ja mittarit"></div>
 <p id="placeEmpty" class="small-muted"></p>
 <div id="devices" class="small-muted" role="status"></div><div id="deviceMessage" role="status" class="small-muted"></div>
@@ -615,6 +631,10 @@ html[data-theme="dark"] :is(.place-bar,.channel-panel,.advanced-content,.price-d
 <button id="saveBtn">Tallenna JSON-asetukset</button><button id="reloadConfigBtn" class="secondary">Palauta palvelimelta</button></div></details><div id="detailMessage" class="muted" style="margin-top:10px"></div></section></div></div>
 <div id="settingsPage" class="hidden"><div class="pagebar"><button id="backScheduleBtn" class="secondary">← Takaisin aikatauluun</button><button id="settingsHomeBtn" class="secondary">Etusivu</button></div><h2 id="settingsPageTitle">Laitteen asetukset</h2></div>
 </div>
+<footer class="app-footer"><div class="preferences">
+<select id="uiLanguage" aria-label="Kieli / Language"><option value="fi">Suomi</option><option value="en">English</option></select>
+<button id="uiTheme" type="button" class="secondary" aria-label="Tumma / vaalea teema">Tumma teema</button>
+</div><button id="editDashboardBtn" class="compact-action hidden" type="button" aria-pressed="false">Muokkaa sivua</button></footer>
 </main><script>
 (() => {
 const SUPABASE_URL="https://yunhqourxnobwtglmnqd.supabase.co";
@@ -627,7 +647,7 @@ const writePref=(key,value)=>{try{localStorage.setItem(key,value);return true}ca
 const language=readPref("shelly-ui-language-v1")==="en"?"en":"fi";
 let theme=readPref("shelly-ui-theme-v1")==="dark"?"dark":"light";
 const uiText=(fi,en)=>language==="en"?en:fi;
-const staticTranslations={"Valitse kortin paikka (1, 2, 3…) tai käytä nuolia. Kaksi korttia rinnakkain.":"Select a card position (1, 2, 3…) or use the arrows. Two cards per row.","Shelly-ohjaus V27": "Shelly Control V30", "Shelly-ohjaus": "Shelly Control", "Kirjaudu sisään": "Sign in", "Sähköposti": "Email", "Salasana": "Password", "Kirjaudu": "Sign in", "Muokkaa sivua": "Edit dashboard", "Päivitä laitteiden yhteystiedot, lämpömittarit ja spot-hinnat": "Refresh devices, sensors and spot prices", "↻ Päivitä": "↻ Refresh", "Kirjaudu ulos": "Sign out", "Valitse käyttöpaikka": "Select location", "+ Lisää käyttöpaikka": "+ Add location", "Nimeä paikka": "Rename location", "Poista paikka": "Delete location", "Järjestä kortteja, muuta kokoa tai valitse laitteen käyttöpaikka.": "Reorder or resize cards, or change a device's location.", "Palauta järjestys ja koot": "Reset order and sizes", "Laitteet ja mittarit": "Devices and sensors", "Spot-hinta": "Spot price", "snt/kWh, sis. ALV 25,5 %": "c/kWh incl. 25.5% VAT", "Hintoja ei ole vielä haettu.": "Prices have not been loaded yet.", "← Etusivu": "← Home", "Kulutus": "Consumption", "Siirry asetuksiin": "Go to settings", "Laite": "Device", "Valitse ohjattava lähtö": "Select output", "Käsiohjaus": "Manual control", "Ei tilatietoa": "No status", "– W": "– W", "Kytke päälle": "Turn on", "↻ Päivitä tila": "↻ Refresh status", "Määräaikainen päällekytkentä": "Timed activation", "Tunnit": "Hours", "Minuutit": "Minutes", "Sekunnit": "Seconds", "Kytke päälle määräajaksi": "Turn on for a set time", "10 s – 24 h. Käynnistys releen ollessa pois. Laite huolehtii sammumisesta; omat automaattiajastimet voivat vaikuttaa sen jälkeiseen tilaan.": "10 s – 24 h. Start with the relay off. The device turns it off; automatic timers may affect the subsequent state.", "Plug Plus S – ajastus": "Plug Plus S – timers", "Salli automaattinen ajastus": "Enable automatic timers", "Vuorokausiajastin": "Daily schedule", "Vuorokausiajastus käytössä": "Enable daily schedule", "Kellonaika": "Time", "Tila": "State", "Salli": "Enable", "+ Lisää kellonaika": "+ Add time", "Enintään 8 kellonaikaa (24 h). Salli vain haluamasi kellonajat. Pois-jakso estää automaattisen päällekytkennän.": "Up to 8 times (24 h). Enable only the times you want. An OFF period prevents automatic activation.", "Auto ON / Auto OFF": "Auto ON / Auto OFF", "Salli Auto OFF – päälläoloaika": "Enable Auto OFF – on duration", "Salli Auto ON – poissaoloaika": "Enable Auto ON – off duration", "1 s – 24 h. Auto OFF sammuttaa ja Auto ON käynnistää valitun ajan kuluttua. Molemmat sallittuna rele jaksottaa.": "1 s – 24 h. Auto OFF switches off and Auto ON switches on after the chosen time. Enable both to cycle.", "Myös käsikytkentä käynnistää sallitun Auto ON- tai Auto OFF -ajastimen. Yhteinen sallinta pois: kaikki skriptin ajastukset pysähtyvät muutoksen välityttyä laitteelle. Laitteen omat ajastukset on pidettävä pois käytöstä.": "Manual switching also starts the enabled Auto ON or Auto OFF timer. Turning off the master enable stops all script timers once the device receives the change. Keep the device's built-in timers disabled.", "Tallenna ajastukset": "Save timers", "Palauta tallennetut": "Restore saved settings", "Ajastus käytössä": "Schedule enabled", "Tallenna vuorokausiajastus": "Save daily schedule", "Palauta luetut asetukset": "Restore device settings", "Anna kellonajat 24 h -muodossa, esim. 07:00 tai 22:30. Toistuu joka päivä. OFF ei estä erikseen sallittua Auto ON -ajastinta.": "Enter times in 24-hour format, e.g. 07:00 or 22:30. Repeats daily. OFF does not prevent a separately enabled Auto ON timer.", "ON/OFF-ajat": "ON/OFF durations", "Auto OFF – päälläoloaika": "Auto OFF – on duration", "Auto ON – poissaoloaika": "Auto ON – off duration", "Tallenna ajastimet": "Save timers", "Molemmat valittuina laite jaksottaa ON/OFF. Kellonaika-OFF ei estä Auto ON -ajastinta. Asetukset välittyvät Pro3:n kautta.": "With both enabled, the device cycles ON/OFF. A scheduled OFF does not prevent Auto ON. Settings are relayed through Pro3.", "Käsiohjaus Shelly Cloudin kautta.": "Manual control via Shelly Cloud.", "Ohjaussuunnitelma": "Control schedule", "Valitse hintapäivä": "Select price date", "Tänään": "Today", "Huomenna": "Tomorrow", "Hintapäivä": "Price date", "Päivitä hinnat": "Refresh prices", "Menneen päivän laskennallinen suunnitelma (ei toteutunut relehistoria). Ei muokattavissa.": "Calculated schedule for a past day (not actual relay history). Read-only.", "Tuntikohtainen aikataulu": "Hourly schedule", "Tuntivalintojen värit": "Hour selection colours", "Automaattinen päällä": "Automatic ON", "Automaattinen pois": "Automatic OFF", "Käsin päällä": "Manual ON", "Käsin pois": "Manual OFF", "Hae ensin tuntihinnat ja aseta hintakatto.": "Load hourly prices and set the price cap first.", "Muuta tuntia klikkaamalla. Tallentuu automaattisesti; laite hakee muutoksen noin 5 minuutin välein.": "Click an hour to change it. Saves automatically; the device fetches the change about every 5 minutes.", "Laske uudelleen": "Recalculate", "Palauta automaattivalinnat": "Restore automatic selections", "Tunti": "Hour", "Kokonaishinta": "Total price", "Jakso": "Period", "Valinta": "Selection", "Ei laskettua suunnitelmaa.": "No calculated schedule.", "Valitse kulutusjakso": "Select consumption period", "7 vrk": "7 days", "Tämä kk": "This month", "Edellinen kk": "Last month", "Viimeisin teho": "Latest power", "Jakson kulutus": "Period consumption", "– kWh": "– kWh", "Päivittäinen kulutus": "Daily consumption", "Ohjausasetukset": "Control settings", "Releen asetukset": "Relay settings", "Lähdön nimi": "Output name", "Salli tämän lähdön releohjaus": "Enable relay control for this output", "Salli Pro 3:n releohjaus (kaikki lähdöt)": "Enable Pro 3 relay control (all outputs)", "Vain sallitut lähdöt voivat olla skriptin ohjauksessa. Pidä yhteinen releohjaus pois testivaiheen ajan.": "Only enabled outputs are controlled by the script. Keep the master relay control disabled while testing.", "Lisää aikajakso": "Add period", "Automaattivalinnan hintakatto (snt/kWh, sis. ALV)": "Automatic selection price cap (c/kWh incl. VAT)", "Aseta hintakatto": "Set price cap", "Enimmäispoissaoloaika (h)": "Maximum off time (h)", "Hinnan laskennan asetukset": "Price calculation settings", "Muokkaa harvoin tarvittavia hinta-asetuksia": "Edit infrequently changed price settings", "Tämän laitteen sähkön kokonaishinnan lisähinnat.": "Additional electricity costs for this device.", "ALV (%)": "VAT (%)", "Sähkövero (snt/kWh)": "Electricity tax (c/kWh)", "Myyjän marginaali (snt/kWh)": "Supplier margin (c/kWh)", "Päiväsiirto 07–22 (snt/kWh)": "Day transfer 07–22 (c/kWh)", "Yösiirto 22–07 (snt/kWh)": "Night transfer 22–07 (c/kWh)", "Päivä ja tunti": "Date and hour", "Spot sis. ALV": "Spot incl. VAT", "Varttia": "Quarters", "Hae hinnat nähdäksesi taulukon.": "Load prices to see the table.", "Kokonaishinta = (spot + marginaali + sähkövero + kyseisen tunnin siirtohinta) × (1 + ALV). Lisähinnat syötetään ilman ALV:tä. Kaikki hinnat snt/kWh. Ei sisällä kuukausimaksuja.": "Total price = (spot + margin + electricity tax + hourly transfer cost) × (1 + VAT). Enter additional costs excluding VAT. All prices in c/kWh. Monthly fees excluded.", "Tallenna laitteen asetukset": "Save device settings", "Muuttuneet ohjausasetukset nollaavat laitteen manuaalivalinnat.": "Changed control settings reset manual selections.", "Laitetiedot": "Device information", "Lisäasetukset (JSON)": "Advanced settings (JSON)", "Laitteen asetukset (JSON)": "Device settings (JSON)", "Tallennus kasvattaa asetusten versionumeroa. Shelly hakee uuden version seuraavalla yhteydenotolla.": "Saving increases the configuration version. Shelly fetches it on the next connection.", "Tallenna JSON-asetukset": "Save JSON settings", "Palauta palvelimelta": "Reload from server", "← Takaisin aikatauluun": "← Back to schedule", "Etusivu": "Home", "Laitteen asetukset": "Device settings", "Viimeiset 24 h": "Last 24 h", "Tumma / vaalea teema": "Dark / light theme", "Tumma teema": "Dark theme", "Shelly-ohjaus V30": "Shelly Control V30"};
+const staticTranslations={"Siirrä kortteja nuolilla. Ylös ja alas vaihtavat paikkaa saman sarakkeen kortin kanssa.":"Use the arrows to move cards. Up and down swap cards in the same column.","Valmis":"Done","Shelly-ohjaus V27": "Shelly Control V30", "Shelly-ohjaus": "Shelly Control", "Kirjaudu sisään": "Sign in", "Sähköposti": "Email", "Salasana": "Password", "Kirjaudu": "Sign in", "Muokkaa sivua": "Edit dashboard", "Päivitä laitteiden yhteystiedot, lämpömittarit ja spot-hinnat": "Refresh devices, sensors and spot prices", "↻ Päivitä": "↻ Refresh", "Kirjaudu ulos": "Sign out", "Valitse käyttöpaikka": "Select location", "+ Lisää käyttöpaikka": "+ Add location", "Nimeä paikka": "Rename location", "Poista paikka": "Delete location", "Järjestä kortteja, muuta kokoa tai valitse laitteen käyttöpaikka.": "Reorder or resize cards, or change a device's location.", "Palauta järjestys ja koot": "Reset order and sizes", "Laitteet ja mittarit": "Devices and sensors", "Spot-hinta": "Spot price", "snt/kWh, sis. ALV 25,5 %": "c/kWh incl. 25.5% VAT", "Hintoja ei ole vielä haettu.": "Prices have not been loaded yet.", "← Etusivu": "← Home", "Kulutus": "Consumption", "Siirry asetuksiin": "Go to settings", "Laite": "Device", "Valitse ohjattava lähtö": "Select output", "Käsiohjaus": "Manual control", "Ei tilatietoa": "No status", "– W": "– W", "Kytke päälle": "Turn on", "↻ Päivitä tila": "↻ Refresh status", "Määräaikainen päällekytkentä": "Timed activation", "Tunnit": "Hours", "Minuutit": "Minutes", "Sekunnit": "Seconds", "Kytke päälle määräajaksi": "Turn on for a set time", "10 s – 24 h. Käynnistys releen ollessa pois. Laite huolehtii sammumisesta; omat automaattiajastimet voivat vaikuttaa sen jälkeiseen tilaan.": "10 s – 24 h. Start with the relay off. The device turns it off; automatic timers may affect the subsequent state.", "Plug Plus S – ajastus": "Plug Plus S – timers", "Salli automaattinen ajastus": "Enable automatic timers", "Vuorokausiajastin": "Daily schedule", "Vuorokausiajastus käytössä": "Enable daily schedule", "Kellonaika": "Time", "Tila": "State", "Salli": "Enable", "+ Lisää kellonaika": "+ Add time", "Enintään 8 kellonaikaa (24 h). Salli vain haluamasi kellonajat. Pois-jakso estää automaattisen päällekytkennän.": "Up to 8 times (24 h). Enable only the times you want. An OFF period prevents automatic activation.", "Auto ON / Auto OFF": "Auto ON / Auto OFF", "Salli Auto OFF – päälläoloaika": "Enable Auto OFF – on duration", "Salli Auto ON – poissaoloaika": "Enable Auto ON – off duration", "1 s – 24 h. Auto OFF sammuttaa ja Auto ON käynnistää valitun ajan kuluttua. Molemmat sallittuna rele jaksottaa.": "1 s – 24 h. Auto OFF switches off and Auto ON switches on after the chosen time. Enable both to cycle.", "Myös käsikytkentä käynnistää sallitun Auto ON- tai Auto OFF -ajastimen. Yhteinen sallinta pois: kaikki skriptin ajastukset pysähtyvät muutoksen välityttyä laitteelle. Laitteen omat ajastukset on pidettävä pois käytöstä.": "Manual switching also starts the enabled Auto ON or Auto OFF timer. Turning off the master enable stops all script timers once the device receives the change. Keep the device's built-in timers disabled.", "Tallenna ajastukset": "Save timers", "Palauta tallennetut": "Restore saved settings", "Ajastus käytössä": "Schedule enabled", "Tallenna vuorokausiajastus": "Save daily schedule", "Palauta luetut asetukset": "Restore device settings", "Anna kellonajat 24 h -muodossa, esim. 07:00 tai 22:30. Toistuu joka päivä. OFF ei estä erikseen sallittua Auto ON -ajastinta.": "Enter times in 24-hour format, e.g. 07:00 or 22:30. Repeats daily. OFF does not prevent a separately enabled Auto ON timer.", "ON/OFF-ajat": "ON/OFF durations", "Auto OFF – päälläoloaika": "Auto OFF – on duration", "Auto ON – poissaoloaika": "Auto ON – off duration", "Tallenna ajastimet": "Save timers", "Molemmat valittuina laite jaksottaa ON/OFF. Kellonaika-OFF ei estä Auto ON -ajastinta. Asetukset välittyvät Pro3:n kautta.": "With both enabled, the device cycles ON/OFF. A scheduled OFF does not prevent Auto ON. Settings are relayed through Pro3.", "Käsiohjaus Shelly Cloudin kautta.": "Manual control via Shelly Cloud.", "Ohjaussuunnitelma": "Control schedule", "Valitse hintapäivä": "Select price date", "Tänään": "Today", "Huomenna": "Tomorrow", "Hintapäivä": "Price date", "Päivitä hinnat": "Refresh prices", "Menneen päivän laskennallinen suunnitelma (ei toteutunut relehistoria). Ei muokattavissa.": "Calculated schedule for a past day (not actual relay history). Read-only.", "Tuntikohtainen aikataulu": "Hourly schedule", "Tuntivalintojen värit": "Hour selection colours", "Automaattinen päällä": "Automatic ON", "Automaattinen pois": "Automatic OFF", "Käsin päällä": "Manual ON", "Käsin pois": "Manual OFF", "Hae ensin tuntihinnat ja aseta hintakatto.": "Load hourly prices and set the price cap first.", "Muuta tuntia klikkaamalla. Tallentuu automaattisesti; laite hakee muutoksen noin 5 minuutin välein.": "Click an hour to change it. Saves automatically; the device fetches the change about every 5 minutes.", "Laske uudelleen": "Recalculate", "Palauta automaattivalinnat": "Restore automatic selections", "Tunti": "Hour", "Kokonaishinta": "Total price", "Jakso": "Period", "Valinta": "Selection", "Ei laskettua suunnitelmaa.": "No calculated schedule.", "Valitse kulutusjakso": "Select consumption period", "7 vrk": "7 days", "Tämä kk": "This month", "Edellinen kk": "Last month", "Viimeisin teho": "Latest power", "Jakson kulutus": "Period consumption", "– kWh": "– kWh", "Päivittäinen kulutus": "Daily consumption", "Ohjausasetukset": "Control settings", "Releen asetukset": "Relay settings", "Lähdön nimi": "Output name", "Salli tämän lähdön releohjaus": "Enable relay control for this output", "Salli Pro 3:n releohjaus (kaikki lähdöt)": "Enable Pro 3 relay control (all outputs)", "Vain sallitut lähdöt voivat olla skriptin ohjauksessa. Pidä yhteinen releohjaus pois testivaiheen ajan.": "Only enabled outputs are controlled by the script. Keep the master relay control disabled while testing.", "Lisää aikajakso": "Add period", "Automaattivalinnan hintakatto (snt/kWh, sis. ALV)": "Automatic selection price cap (c/kWh incl. VAT)", "Aseta hintakatto": "Set price cap", "Enimmäispoissaoloaika (h)": "Maximum off time (h)", "Hinnan laskennan asetukset": "Price calculation settings", "Muokkaa harvoin tarvittavia hinta-asetuksia": "Edit infrequently changed price settings", "Tämän laitteen sähkön kokonaishinnan lisähinnat.": "Additional electricity costs for this device.", "ALV (%)": "VAT (%)", "Sähkövero (snt/kWh)": "Electricity tax (c/kWh)", "Myyjän marginaali (snt/kWh)": "Supplier margin (c/kWh)", "Päiväsiirto 07–22 (snt/kWh)": "Day transfer 07–22 (c/kWh)", "Yösiirto 22–07 (snt/kWh)": "Night transfer 22–07 (c/kWh)", "Päivä ja tunti": "Date and hour", "Spot sis. ALV": "Spot incl. VAT", "Varttia": "Quarters", "Hae hinnat nähdäksesi taulukon.": "Load prices to see the table.", "Kokonaishinta = (spot + marginaali + sähkövero + kyseisen tunnin siirtohinta) × (1 + ALV). Lisähinnat syötetään ilman ALV:tä. Kaikki hinnat snt/kWh. Ei sisällä kuukausimaksuja.": "Total price = (spot + margin + electricity tax + hourly transfer cost) × (1 + VAT). Enter additional costs excluding VAT. All prices in c/kWh. Monthly fees excluded.", "Tallenna laitteen asetukset": "Save device settings", "Muuttuneet ohjausasetukset nollaavat laitteen manuaalivalinnat.": "Changed control settings reset manual selections.", "Laitetiedot": "Device information", "Lisäasetukset (JSON)": "Advanced settings (JSON)", "Laitteen asetukset (JSON)": "Device settings (JSON)", "Tallennus kasvattaa asetusten versionumeroa. Shelly hakee uuden version seuraavalla yhteydenotolla.": "Saving increases the configuration version. Shelly fetches it on the next connection.", "Tallenna JSON-asetukset": "Save JSON settings", "Palauta palvelimelta": "Reload from server", "← Takaisin aikatauluun": "← Back to schedule", "Etusivu": "Home", "Laitteen asetukset": "Device settings", "Viimeiset 24 h": "Last 24 h", "Tumma / vaalea teema": "Dark / light theme", "Tumma teema": "Dark theme", "Shelly-ohjaus V30": "Shelly Control V30"};
 function applyTheme(){
  if(document.documentElement)document.documentElement.setAttribute("data-theme",theme);
  const button=$("uiTheme");
@@ -885,6 +905,13 @@ function moveDashboardTile(source,target,focusAction){
   const cards=dashboardCards().map(c=>c.key),from=cards.indexOf(source),to=cards.indexOf(target);
   if(from<0||to<0||from===to)return;
   cards.splice(from,1);cards.splice(to,0,source);
+  dashboardLayout.order=[...cards,...dashboardLayout.order.filter(k=>!cards.includes(k))];
+  saveDashboard();renderDashboard(source,focusAction);
+}
+function swapDashboardTile(source,target,focusAction){
+  const cards=dashboardCards().map(c=>c.key),from=cards.indexOf(source),to=cards.indexOf(target);
+  if(from<0||to<0||from===to)return;
+  [cards[from],cards[to]]=[cards[to],cards[from]];
   dashboardLayout.order=[...cards,...dashboardLayout.order.filter(k=>!cards.includes(k))];
   saveDashboard();renderDashboard(source,focusAction);
 }
@@ -1787,13 +1814,12 @@ function renderDashboard(focusKey,focusAction){
       }
       select.value=el.dataset.size;select.onchange=()=>changeDashboardSize(c.key,select.value);
       tools.append(select);
-      const position=sensorText("select","mobile-card-position","");position.setAttribute("aria-label",uiText("Kortin paikka","Card position"));position.dataset.action="position";
-      for(let j=0;j<cards.length;j++){
-        const o=sensorText("option","",uiText("Paikka ","Position ")+(j+1)+" / "+cards.length);o.value=String(j);position.append(o);
+      for(const [delta,text,label,action] of [[-2,"↑",uiText("Siirrä yksi rivi ylös","Move up one row"),"up"],[2,"↓",uiText("Siirrä yksi rivi alas","Move down one row"),"down"]]){
+        const b=sensorText("button","mobile-row-arrow",text);b.type="button";b.title=label;b.setAttribute("aria-label",label);b.dataset.action=action;
+        b.disabled=n+delta<0||n+delta>=cards.length;
+        b.onclick=()=>{if(!b.disabled&&dashboardEditing)swapDashboardTile(c.key,cards[n+delta].key,action)};tools.append(b);
       }
-      position.value=String(n);position.onchange=()=>{
-        const j=Number(position.value);if(Number.isInteger(j)&&j>=0&&j<cards.length&&j!==n)moveDashboardTile(c.key,cards[j].key,"position");
-      };tools.append(position);el.append(tools);
+      el.append(tools);
       if(focusKey===c.key&&focusAction){const target=Array.from(tools.children).find(t=>t.dataset.action===focusAction&&!t.disabled);if(target)requestAnimationFrame(()=>target.focus())}
     }
     host.append(el);
@@ -1911,7 +1937,12 @@ function validViewDate(day){
   const time=Date.parse(day+"T12:00:00Z");
   return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===day;
 }
+function showHomeActions(visible){
+  $("homeTopActions").classList.toggle("hidden",!visible);
+  $("editDashboardBtn").classList.toggle("hidden",!visible);
+}
 function showPage(name){
+  showHomeActions(name==="homePage"&&!!activeUser);
   if(name!=="devicePage")powerRequest++;
   activePage=name;
   document.querySelector?.("main")?.classList.toggle("dashboard-home",name==="homePage");
@@ -2483,7 +2514,7 @@ function clearUserState(){
 function showLogin(clearSavedView){
   if(clearSavedView)forgetView();
   sessionGeneration++;activeUser=null;viewReady=false;clearUserState();
-  $("app").classList.add("hidden");$("loginCard").classList.remove("hidden");
+  $("app").classList.add("hidden");$("loginCard").classList.remove("hidden");showHomeActions(false);
 }
 async function start(session,restoreView){
   const key=userKey(session);
@@ -2496,6 +2527,7 @@ async function start(session,restoreView){
   if(!pagesReady){setupPages();pagesReady=true}
   // Älä näytä etusivua välissä, jos ollaan palauttamassa laitenäkymää.
   if(saved?.page==="devicePage"&&saved.deviceId){
+    showHomeActions(false);
     ["homePage","devicePage","settingsPage"].forEach(id=>$(id).classList.add("hidden"));
   }else showPage("homePage");
   try{
@@ -2540,7 +2572,12 @@ $("loginBtn").onclick=async()=>{
   if(error){msg("loginMessage",uiText("Kirjautuminen epäonnistui: ","Sign-in failed: ")+error.message,"error");return}
   if(data?.session)start(data.session,false);
 };
-$("editDashboardBtn").onclick=()=>setDashboardEditing(!dashboardEditing);
+$("editDashboardBtn").onclick=()=>{
+  if(!activeUser||activePage!=="homePage")return;
+  setDashboardEditing(!dashboardEditing);
+  if(dashboardEditing)$("dashboardTools").scrollIntoView?.({behavior:"smooth",block:"start"});
+};
+$("finishDashboardBtn").onclick=()=>{if(dashboardEditing)setDashboardEditing(false)};
 $("addPlaceBtn").onclick=addPlace;
 $("renamePlaceBtn").onclick=renamePlace;
 $("deletePlaceBtn").onclick=deletePlace;
