@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shelly Control</title>
-<meta name="application-version" content="PWA 5">
+<meta name="application-version" content="PWA 6">
 <meta name="theme-color" content="#192631">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -462,6 +462,11 @@ html[data-theme="dark"] .meter-hour-track{background:#2b3c4b}html[data-theme="da
 #meterLiveToggle[aria-pressed="true"]{background:#176c48;color:#fff;border-color:#22865a}
 .meter-live-note{overflow-wrap:anywhere}
 @media(max-width:600px){.meter-tile .meter-refresh{font-size:11px;padding:5px 7px;min-height:36px}.meter-tile .device-actions{gap:4px}}
+/* Real buttons keep narrow hourly bars tappable on touchscreens. */
+#homePage button.price-bar-col{appearance:none;display:block;width:100%;min-width:0;margin:0;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;box-shadow:none;font-weight:inherit;cursor:pointer;touch-action:manipulation;text-align:center}
+#homePage button.price-bar-col.spot-selected{background:#e2eef7;outline:1px solid #1769aa}
+html[data-theme="dark"] #homePage button.price-bar-col.spot-selected{background:#274761;outline-color:#80b8e4}
+#homePage .mobile-spot-selection.spot-selection-active{display:block;color:inherit;font-weight:650;margin:5px 0 8px;text-align:center}
 </style></head><body><main>
 <div class="topbar"><h1>Shelly-ohjaus</h1><div id="homeTopActions" class="top-actions hidden">
 <button id="refreshBtn" class="compact-action" type="button" title="Päivitä laitteiden yhteystiedot, lämpömittarit ja spot-hinnat">↻ Päivitä</button><button id="logoutBtn" class="quiet-action" type="button">Kirjaudu ulos</button>
@@ -1468,7 +1473,8 @@ function scheduleCloudTimerRefresh(){
   let next=null;
   for(const r of list){
     if(r?.has_timer===true&&cloudUsable(r.device_id,r)&&Number.isFinite(r.timer_remaining_s)&&r.timer_remaining_s>0){
-      const seconds=r.timer_remaining_s-Math.max(0,Date.now()-Date.parse(r.checked_at))/1000;
+      const d=deviceRows.find(d=>d.id===r.device_id);
+      const seconds=d?countdownInfo(d)?.remaining:null;
       if(seconds>0&&(next===null||seconds<next))next=seconds;
     }
   }
@@ -1546,7 +1552,12 @@ function renderPlusTimers(){
   $("plusTimerAdd").disabled=blocked||plusTimerRules.length>=8;
   $("plusTimerSave").disabled=blocked||!plusTimerDirty||!draft;
   $("plusTimerReload").disabled=plusTimerSaving||plusTimerLoading;
-  $("plusTimerStatus").textContent=plusTimerNotice||(plusTimerLoading?uiText("Haetaan ajastuksia…","Loading timers…"):plusTimerDirty?draft?uiText("Tallentamattomia muutoksia.","Unsaved changes."):uiText("Tarkista kellonajat, päällekkäiset kellonajat ja ON/OFF-pituudet. Salli vähintään yksi kellonaika tai poista vuorokausiajastus käytöstä.","Check times, duplicate times and ON/OFF durations. Enable at least one time or disable the daily schedule."):plusTimerRow?uiText("Tallennettu asetusversio ","Saved configuration version ")+plusTimerRow.version+uiText(" · laite hakee asetukset noin 5 minuutin välein."," · the device fetches settings about every 5 minutes."):uiText("Ajastuksia ei ole ladattu.","Timers have not been loaded."));
+  const reported=plusCountdowns.get(plusTimerId);
+  const knownApplied=plusTimerRow&&reported&&Number(reported.config_version)===Number(plusTimerRow.version)&&Number.isFinite(Date.parse(reported.reported_at));
+  const ack=uiText(" · Laite ei ole vielä vahvistanut versiota (hakee noin 5 min välein)."," · Awaiting device confirmation (sync about every 5 min).");
+  const applied=uiText(" · Laite vahvisti version "," · Device confirmed version ")+(plusTimerRow?.version||"");
+  const savedNotice=plusTimerNotice.startsWith(uiText("Tallennettu Supabaseen · versio ","Saved to Supabase · version "));
+  $("plusTimerStatus").textContent=(savedNotice?plusTimerNotice+(knownApplied?applied:ack):plusTimerNotice)||(plusTimerLoading?uiText("Haetaan ajastuksia…","Loading timers…"):plusTimerDirty?draft?uiText("Tallentamattomia muutoksia.","Unsaved changes."):uiText("Tarkista kellonajat, päällekkäiset kellonajat ja ON/OFF-pituudet. Salli vähintään yksi kellonaika tai poista vuorokausiajastus käytöstä.","Check times, duplicate times and ON/OFF durations. Enable at least one time or disable the daily schedule."):plusTimerRow?uiText("Tallennettu asetusversio ","Saved configuration version ")+plusTimerRow.version+(knownApplied?applied:ack):uiText("Ajastuksia ei ole ladattu.","Timers have not been loaded."));
 }
 async function loadPlusTimer(id,discard=false){
   if(!activeUser||!isPlusCloud(chosen)||chosen.id!==id||plusTimerId!==id||plusTimerLoading||plusTimerSaving||plusTimerDirty&&!discard)return false;
@@ -1576,7 +1587,7 @@ async function savePlusTimer(){
     if(!valid())return;
     if(error||!data||Number(data.version)!==nextVersion||!equalSettings(data.config?.plus_timer,s))throw Error("Conflict");
     plusTimerRow=data;plusTimerDirty=false;
-    plusTimerNotice=uiText("Tallennettu Supabaseen · versio ","Saved to Supabase · version ")+data.version+uiText(". Laite hakee muutoksen noin 5 minuutissa. Tarkista toiminta laitteelta.",". The device fetches the change in about 5 minutes. Check the device.");
+    plusTimerNotice=uiText("Tallennettu Supabaseen · versio ","Saved to Supabase · version ")+data.version;
   }catch(e){if(valid()){plusTimerNotice=uiText("Tallennusta ei vahvistettu. Palauta tallennetut asetukset ennen uutta yritystä.","Save not confirmed. Restore saved settings before retrying.");plusTimerRow=null}}
   finally{if(valid()){plusTimerSaving=false;renderPlusTimers()}}
 }
@@ -1634,6 +1645,36 @@ function cloudNote(d){
 }
 // A countdown is based on a real reported timer, not a predicted relay state.
 let plusCountdowns=new Map(),countdownLoading=null,countdownRetryAfter=0;
+let nativeCountdownAnchors=new Map();
+function nativeCountdownKey(id){return "shelly-native-countdown-v1:"+SUPABASE_URL+":"+activeUser+":"+id}
+function nativeCountdownAnchor(id){
+  if(nativeCountdownAnchors.has(id))return nativeCountdownAnchors.get(id);
+  try{
+    const a=JSON.parse(window.sessionStorage.getItem(nativeCountdownKey(id))||"null");
+    if(a&&typeof a.on==="boolean"&&Number.isFinite(a.end)&&Number.isFinite(a.checked)&&
+       a.checked<=Date.now()+60000&&Date.now()-a.checked<=300000){
+      nativeCountdownAnchors.set(id,a);return a;
+    }
+  }catch(e){}
+  return null;
+}
+function storeNativeCountdown(id,a){
+  if(a)nativeCountdownAnchors.set(id,a);else nativeCountdownAnchors.delete(id);
+  try{if(a)window.sessionStorage.setItem(nativeCountdownKey(id),JSON.stringify(a));else window.sessionStorage.removeItem(nativeCountdownKey(id))}catch(e){}
+}
+function updateNativeCountdown(d,r){
+  if(!isNativeCloud(d)||r.online!==true||typeof r.relay_on!=="boolean")return;
+  if(r.has_timer===false||r.has_timer===true&&r.timer_remaining_s===0){storeNativeCountdown(d.id,null);return}
+  const checked=Date.parse(r.checked_at),remaining=r.timer_remaining_s;
+  if(r.has_timer!==true||!Number.isFinite(checked)||!Number.isFinite(remaining)||remaining<=0||remaining>86400)return;
+  const previous=nativeCountdownAnchor(d.id),end=checked+remaining*1000;
+  if(previous&&checked<previous.checked)return;
+  // Cached Cloud timer_remaining can repeat the initial duration even after a refresh.
+  // Never push the estimated deadline forward in the same continuously observed state.
+  // After a long gap following expiry, a new timer may have started while not observed.
+  const same=previous&&previous.on===r.relay_on&&(checked-previous.checked<=300000||previous.end>checked);
+  storeNativeCountdown(d.id,{on:r.relay_on,end:same?Math.min(previous.end,end):end,checked});
+}
 async function loadCountdowns(){
   if(!activeUser||countdownLoading!==null||Date.now()<countdownRetryAfter||!deviceRows.some(isPlusCloud))return;
   const gen=sessionGeneration;countdownLoading=gen;
@@ -1644,7 +1685,7 @@ async function loadCountdowns(){
     plusCountdowns=new Map(!error&&Array.isArray(data)?data.filter(r=>deviceRows.some(d=>d.id===r.device_id&&isPlusCloud(d))).map(r=>[r.device_id,r]):[]);
   }catch(e){if(gen===sessionGeneration){plusCountdowns.clear();countdownRetryAfter=Date.now()+300000}}
   finally{if(countdownLoading===gen)countdownLoading=null}
-  if(gen===sessionGeneration)updateCountdowns();
+  if(gen===sessionGeneration){updateCountdowns();if(activePage==="devicePage"&&isPlusCloud(chosen))renderPlusTimers()}
 }
 function countdownInfo(d,now=Date.now()){
   const cloud=cloudStates.get(d.id);
@@ -1652,7 +1693,8 @@ function countdownInfo(d,now=Date.now()){
   let end,next;
   if(isNativeCloud(d)){
     if(cloud.has_timer!==true||!Number.isFinite(cloud.timer_remaining_s)||cloud.timer_remaining_s<=0)return null;
-    end=Date.parse(cloud.checked_at)+cloud.timer_remaining_s*1000;next=!cloud.relay_on;
+    const anchor=nativeCountdownAnchor(d.id);
+    end=anchor?.on===cloud.relay_on?anchor.end:Date.parse(cloud.checked_at)+cloud.timer_remaining_s*1000;next=!cloud.relay_on;
   }else if(isPlusCloud(d)){
     const r=plusCountdowns.get(d.id),t=Date.parse(r?.reported_at);
     if(!r||!Number.isFinite(t)||now-t>360000||t-now>60000||
@@ -1693,7 +1735,7 @@ function renderCloudPage(){
   $("cloudDeviceToggle").disabled=!cloudCanSwitch(d);
   $("cloudTimerStart").disabled=!cloudCanTimedOn(d)||readCloudDuration()===null;
   $("cloudTimerState").textContent=cloudUsable(d.id,r)&&r?.online===true&&r.has_timer===true?
-    uiText("Laitteen ajastin aktiivinen","Device timer active")+(Number.isFinite(r.timer_remaining_s)?uiText(" · viimeksi jäljellä "," · last remaining ")+cloudDurationText(r.timer_remaining_s):""):
+    (countdownInfo(d)?uiText("Laitteen ajastin aktiivinen","Device timer active"):uiText("Odotetaan ajastimen tilapäivitystä","Awaiting timer status update")):
     nativeTimerLoaded&&!nativeTimerRow&&cloudUsable(d.id,r)&&r?.online===true&&r?.relay_on===true?uiText("Sammuta rele ennen uuden määräajan käynnistämistä.","Turn the relay off before starting a new timed activation."):"";
   $("cloudDeviceRefresh").disabled=!!cloudPending;
   $("cloudDeviceMessage").textContent=cloudNote(d);
@@ -1739,10 +1781,10 @@ function cloudRetryable(e){
   const code=e?.cloudHttp||e?.httpStatus;
   return !code||code===408||code===429||code>=500;
 }
-function startCloudJob(kind,work){
+function startCloudJob(kind,work,deviceId=null){
   if(cloudPending)return cloudPending.promise;
   if(!activeUser)return Promise.resolve(false);
-  const job={kind,gen:sessionGeneration,user:activeUser,promise:null};
+  const job={kind,deviceId,gen:sessionGeneration,user:activeUser,promise:null};
   cloudPending=job;
   job.promise=Promise.resolve().then(()=>work(job)).catch(()=>false).finally(()=>{
     if(cloudPending===job){cloudPending=null;renderCloudUI()}
@@ -1750,28 +1792,31 @@ function startCloudJob(kind,work){
   renderCloudUI();
   return job.promise;
 }
-async function readCloudStatus(job,id,expected){
+async function readCloudStatus(job,id,expected,followup=false,wanted=()=>true){
   const ids=id?[id]:deviceRows.filter(isCloudDevice).map(d=>d.id);
   if(!ids.length)return true;
   const verifying=typeof expected==="boolean"&&typeof id==="string";
-  for(let attempt=0;attempt<CLOUD_RETRY_DELAYS.length;attempt++){
+  for(let attempt=0;attempt<(followup?1:CLOUD_RETRY_DELAYS.length);attempt++){
     const wait=CLOUD_RETRY_DELAYS[attempt];
     if(wait)await new Promise(resolve=>setTimeout(resolve,wait));
     if(!validCloudJob(job))return false;
     try{
-      const data=await cloudCall({action:"status",...(id?{device_id:id}:{})},job);
+      const data=await cloudCall({action:"status",...(id?{device_id:id}:{})},job,"shelly-cloud",wanted);
+      if(!wanted())return false;
       if(!Array.isArray(data.devices))throw new Error(uiText("Virheellinen pilvivastaus","Invalid cloud response"));
       if(!validCloudJob(job))return false;
       for(const deviceId of ids){
         const expectedModel=deviceRows.find(d=>d.id===deviceId)?.model;
         const r=data.devices.find(x=>x?.device_id===deviceId&&x.model===expectedModel);
         if(r&&Number.isFinite(Date.parse(r.checked_at))){
+          const d=deviceRows.find(d=>d.id===deviceId);
+          if(d)updateNativeCountdown(d,r);
           cloudStates.set(deviceId,r);cloudReadErrors.delete(deviceId);
           if(!verifying||r.online===true&&r.relay_on===expected){
             cloudUnconfirmed.delete(deviceId);
             if(job.kind==="status")cloudNotes.delete(deviceId);
           }else cloudUnconfirmed.add(deviceId);
-        }else cloudReadErrors.set(deviceId,null);
+        }else if(!followup)cloudReadErrors.set(deviceId,null);
       }
       scheduleCloudTimerRefresh();
       if(!verifying)return true;
@@ -1781,21 +1826,62 @@ async function readCloudStatus(job,id,expected){
       // Poll at most twice more; never repeat the switch command.
     }catch(e){
       if(!validCloudJob(job))return false;
-      for(const deviceId of ids)cloudReadErrors.set(deviceId,{httpStatus:e?.httpStatus||null,cloudHttp:e?.cloudHttp||null});
+      if(!followup)for(const deviceId of ids)cloudReadErrors.set(deviceId,{httpStatus:e?.httpStatus||null,cloudHttp:e?.cloudHttp||null});
       if(!cloudRetryable(e))return false;
     }
   }
   return false;
 }
-function loadCloudStatus(id){
+function loadCloudStatus(id,waitForStatus=false){
   if(!activeUser||!deviceRows.some(isCloudDevice))return Promise.resolve(false);
-  return startCloudJob("status",job=>readCloudStatus(job,id));
+  if(waitForStatus&&cloudPending){
+    const job=cloudPending,gen=sessionGeneration;
+    if(job.kind==="status"&&(!job.deviceId||job.deviceId===id))return job.promise;
+    return job.promise.then(()=>gen===sessionGeneration&&activeUser?loadCloudStatus(id,true):false);
+  }
+  return startCloudJob("status",job=>readCloudStatus(job,id),id||null);
+}
+const plusPowerFollowups=new Map();
+function clearPlusPowerFollowup(id){
+  const task=plusPowerFollowups.get(id);if(!task)return;
+  plusPowerFollowups.delete(id);
+  if(typeof window!=="undefined"&&typeof window.clearTimeout==="function")for(const timer of task.timers)window.clearTimeout(timer);
+}
+function clearAllPlusPowerFollowups(){for(const id of plusPowerFollowups.keys())clearPlusPowerFollowup(id)}
+function visibleCloudDevice(id){
+  if(document.hidden||!activeUser)return false;
+  if(activePage==="devicePage")return chosen?.id===id&&isCloudDevice(chosen);
+  return activePage==="homePage"&&!dashboardEditing&&dashboardCards().some(c=>c.device?.id===id&&isCloudDevice(c.device));
+}
+function schedulePlusPowerFollowups(d){
+  if(!isPlusCloud(d)||typeof window==="undefined"||typeof window.setTimeout!=="function")return;
+  clearPlusPowerFollowup(d.id);
+  const item={gen:sessionGeneration,timers:[],busy:false};
+  plusPowerFollowups.set(d.id,item);
+  const wanted=()=>plusPowerFollowups.get(d.id)===item&&sessionGeneration===item.gen&&visibleCloudDevice(d.id);
+  for(const ms of [3000,8000]){
+    const timer=window.setTimeout(async()=>{
+      if(!wanted()){if(plusPowerFollowups.get(d.id)===item)clearPlusPowerFollowup(d.id);return}
+      if(item.busy){if(ms===8000)item.stopAfterBusy=true;return}
+      item.busy=true;
+      try{
+        while(cloudPending){await cloudPending.promise;if(!wanted())return}
+        if(!wanted())return;
+        await startCloudJob("power-followup",job=>wanted()?readCloudStatus(job,d.id,undefined,true,wanted):false,d.id);
+        if(wanted())loadCountdowns();
+      }finally{
+        item.busy=false;
+        if((ms===8000||item.stopAfterBusy)&&plusPowerFollowups.get(d.id)===item)plusPowerFollowups.delete(d.id);
+      }
+    },ms);item.timers.push(timer);
+  }
 }
 async function switchCloudDevice(d,on,seconds=null){
   const timed=seconds!==null;
   if(!cloudCanSwitch(d)||typeof on!=="boolean"||dashboardEditing)return false;
   if(timed&&(on!==true||!cloudCanTimedOn(d)||!Number.isInteger(seconds)||seconds<10||seconds>86400))return false;
   const id=d.id;
+  clearPlusPowerFollowup(id);
   return startCloudJob("set",async job=>{
     cloudNotes.set(id,"");cloudUnconfirmed.add(id);renderCloudUI();
     let accepted=false;
@@ -1817,8 +1903,9 @@ async function switchCloudDevice(d,on,seconds=null){
       const duration=timed?seconds:on?a?.auto_off:a?.auto_on;
       if(duration>0)refreshWhenTimerEnds(duration);
     }
+    if(accepted&&isPlusCloud(d)){schedulePlusPowerFollowups(d);loadCountdowns()}
     return accepted&&confirmed;
-  });
+  },id);
 }
 function toggleCloudDevice(d){
   if(!cloudCanSwitch(d))return;
@@ -2451,17 +2538,17 @@ async function loadHomeSpotPrices(){
       const selection=sensorText("div","mobile-spot-selection muted",uiText("Napauta palkkia nähdäksesi hinnan","Tap a bar for its price"));selection.setAttribute("role","status");
       let selectedCol=null;
       hours.forEach((h,i)=>{
-        const col=document.createElement("div");col.className="price-bar-col";
+        const col=document.createElement("button");col.type="button";col.className="price-bar-col";
         const bar=document.createElement("div");bar.className="price-bar";const fill=document.createElement("span");const value=priced[i];
         fill.style.height=Number.isFinite(value)?`${Math.max(3,((value-min)/range)*100)}%`:"2px";if(Number.isFinite(value)&&value<0)fill.style.background="#238653";bar.append(fill);
         const hour=document.createElement("small");hour.textContent=String(i).padStart(2,"0");const price=document.createElement("b");price.textContent=fmtHomeSpot(value);
         const description=hh(i)+"–"+hh((i+1)%24)+" · "+fmtHomeSpot(value)+(value===null?"":" "+unit);
         col.title=description;col.tabIndex=0;col.setAttribute("role","button");col.setAttribute("aria-label",description);col.setAttribute("aria-pressed","false");
-        col.onclick=()=>{if(selectedCol){selectedCol.classList.remove("spot-selected");selectedCol.setAttribute("aria-pressed","false")}selectedCol=col;col.classList.add("spot-selected");col.setAttribute("aria-pressed","true");selection.textContent=description};
+        col.onclick=()=>{if(selectedCol){selectedCol.classList.remove("spot-selected");selectedCol.setAttribute("aria-pressed","false")}selectedCol=col;col.classList.add("spot-selected");col.setAttribute("aria-pressed","true");selection.classList.add("spot-selection-active");selection.textContent=description};
         col.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();col.onclick()}};
         col.append(bar,hour,price);bars.append(col);
       });
-      card.append(summary,bars,selection);container.append(card);
+      card.append(summary,selection,bars);container.append(card);
     }
     if(!container.children.length)container.innerHTML=uiText('<p class="muted">Huomisen hinnat näkyvät tässä, kun kaikki 24 tuntia ovat saatavilla.</p>',"<p class=\"muted\">Tomorrow's prices appear here when all 24 hours are available.</p>");
   }catch(e){msg("homePriceMessage",uiText("Hintojen haku epäonnistui: ","Could not load prices: ")+e.message,"error")}
@@ -2739,7 +2826,7 @@ function localDateString(){const parts=new Intl.DateTimeFormat("en-CA",{timeZone
 let pagesReady=false;
 function userKey(session){return session?.user?.id||session?.user?.email||null}
 function clearUserState(){
-  stopMeterLive();meterCloudReadings.clear();meterCloudErrors.clear();meterPending=null;
+  stopMeterLive();meterCloudReadings.clear();meterCloudErrors.clear();meterPending=null;clearAllPlusPowerFollowups();nativeCountdownAnchors.clear();
   plusCountdowns.clear();countdownLoading=null;countdownRetryAfter=0;plusCloudLinks.clear();cloudStates.clear();cloudNotes.clear();cloudReadErrors.clear();cloudUnconfirmed.clear();cloudPending=null;lastCloudCall=0;resetPlusTimer();
   if(cloudTimerWake!==null&&typeof window.clearTimeout==="function")window.clearTimeout(cloudTimerWake);cloudTimerWake=null;resetNativeTimers();
   latestPower.clear();powerLatestFailed=false;powerLatestLoading=null;powerRequest++;
@@ -2820,7 +2907,7 @@ $("deletePlaceBtn").onclick=deletePlace;
 $("resetDashboardBtn").onclick=()=>{if(!dashboardEditing||!window.confirm(uiText("Palautetaanko tämän käyttöpaikan korttien oletusjärjestys ja normaalikoko?","Reset the default card order and sizes for this location?")))return;const keys=new Set(dashboardCards().map(c=>c.key));dashboardLayout.order=dashboardLayout.order.filter(k=>!keys.has(k));for(const k of keys)delete dashboardLayout.sizes[k];saveDashboard();renderDashboard();};
 $("refreshBtn").onclick=async()=>{
   $("refreshBtn").disabled=true;
-  try{const devices=await loadDevices();if(chosen){const d=devices.find(x=>x.id===chosen.id);if(d)chosen=d;}await Promise.all([loadHomeSpotPrices(),loadSensors()]);}
+  try{const devices=await loadDevices();if(chosen){const d=devices.find(x=>x.id===chosen.id);if(d)chosen=d;}await Promise.all([loadHomeSpotPrices(),loadSensors(),loadCloudStatus(undefined,true)]);}
   finally{$("refreshBtn").disabled=false;}
 };
 $("backHomeBtn").onclick=async()=>{showPage("homePage");await loadDevices(true);loadSensors()};$("settingsHomeBtn").onclick=async()=>{showPage("homePage");await loadDevices(true);loadSensors()};$("openSettingsBtn").onclick=()=>$("deviceSettingsAnchor").scrollIntoView({behavior:"smooth",block:"start"});$("backScheduleBtn").onclick=()=>showPage("devicePage");
@@ -2861,9 +2948,15 @@ if(typeof setInterval==="function")setInterval(()=>{
 },60000);
 $("meterLiveToggle").onclick=toggleMeterLive;
 if(typeof document.addEventListener==="function")document.addEventListener("visibilitychange",()=>{
-  if(document.hidden){if(meterPending)meterPending.cancelled=true;stopMeterLive();renderMeterUI()}
+  if(document.hidden){if(meterPending)meterPending.cancelled=true;stopMeterLive();clearAllPlusPowerFollowups();renderMeterUI();return}
+  if(!activeUser||!viewReady)return;
+  if(activePage==="devicePage"&&isCloudDevice(chosen)&&!cloudUsable(chosen.id)){
+    loadCloudStatus(chosen.id,true);if(isPlusCloud(chosen))loadCountdowns();
+  }else if(activePage==="homePage"&&!dashboardEditing&&dashboardCards().some(c=>isCloudDevice(c.device)&&!cloudUsable(c.device.id))){
+    loadCloudStatus(undefined,true);loadCountdowns();
+  }
 });
-if(typeof window!=="undefined"&&typeof window.addEventListener==="function")window.addEventListener("pagehide",()=>{if(meterPending)meterPending.cancelled=true;stopMeterLive()});
+if(typeof window!=="undefined"&&typeof window.addEventListener==="function")window.addEventListener("pagehide",()=>{if(meterPending)meterPending.cancelled=true;stopMeterLive();clearAllPlusPowerFollowups()});
 $("openPowerBtn").onclick=()=>$("powerSection").scrollIntoView({behavior:"smooth",block:"start"});
 for(const [kind,id] of Object.entries(POWER_PERIOD_BUTTONS))$(id).onclick=()=>{powerPeriod=kind;loadPowerHistory()};
 $("powerRefresh").onclick=()=>{loadPowerLatest();loadPowerHistory()};
@@ -2880,7 +2973,7 @@ $("cloudTimerStart").onclick=()=>{
   const seconds=readCloudDuration();
   if(seconds!==null)return switchCloudDevice(chosen,true,seconds);
 };
-$("cloudDeviceRefresh").onclick=()=>{if(isCloudDevice(chosen)){cloudNotes.delete(chosen.id);return Promise.all([loadCloudStatus(chosen.id),isNativeCloud(chosen)?loadNativeTimers(chosen.id):Promise.all([loadPowerLatest(),loadPlusTimer(chosen.id)])])}};
+$("cloudDeviceRefresh").onclick=()=>{if(isCloudDevice(chosen)){cloudNotes.delete(chosen.id);return Promise.all([loadCloudStatus(chosen.id,true),isNativeCloud(chosen)?loadNativeTimers(chosen.id):Promise.all([loadPowerLatest(),loadPlusTimer(chosen.id),loadCountdowns()])])}};
 for(const id of NATIVE_TIMER_IDS)$(id).addEventListener("input",()=>{nativeTimerDirty=true;nativeTimerError="";renderNativeTimers()});
 $("nativeTimerSave").onclick=saveNativeTimers;
 $("nativeTimerReload").onclick=()=>{if(isCloudDevice(chosen))return loadNativeTimers(chosen.id,true)};
