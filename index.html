@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shelly Control</title>
-<meta name="application-version" content="PWA 6">
+<meta name="application-version" content="PWA 7">
 <meta name="theme-color" content="#192631">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -467,6 +467,22 @@ html[data-theme="dark"] .meter-hour-track{background:#2b3c4b}html[data-theme="da
 #homePage button.price-bar-col.spot-selected{background:#e2eef7;outline:1px solid #1769aa}
 html[data-theme="dark"] #homePage button.price-bar-col.spot-selected{background:#274761;outline-color:#80b8e4}
 #homePage .mobile-spot-selection.spot-selection-active{display:block;color:inherit;font-weight:650;margin:5px 0 8px;text-align:center}
+/* Shared relay state button: full-width, touch-friendly, both themes. */
+.dashboard-tile button.relay-state-button,button.cloud-page-state,button.pro3-page-state {
+  width:100%; min-height:46px; padding:9px 12px; font-size:16px; font-weight:700;
+  display:flex; align-items:center; gap:9px; text-align:left; border:1px solid currentColor;
+  border-radius:8px; line-height:1.2; margin:0; justify-content:flex-start;
+}
+button.relay-state-button:not(:disabled):hover { filter:brightness(1.09); }
+button.relay-state-button:focus-visible { outline:3px solid #438bd0; outline-offset:2px; }
+#cloudDeviceToggle.relay-state-button:disabled,button.relay-state-button:disabled { opacity:1; cursor:not-allowed; }
+#cloudDeviceToggle.relay-state-button[aria-busy="true"],button.relay-state-button[aria-busy="true"] { opacity:.64; cursor:progress; }
+button.relay-state-button .card-power { margin-left:auto; }
+.pro3-live-panel { margin-top:10px; }
+.pro3-live-panel .cloud-page-actions { margin-top:6px; }
+@media(max-width:600px){
+  #dashboardGrid button.relay-state-button{min-height:44px;padding:8px 7px;font-size:14px;gap:6px;}
+}
 </style></head><body><main>
 <div class="topbar"><h1>Shelly-ohjaus</h1><div id="homeTopActions" class="top-actions hidden">
 <button id="refreshBtn" class="compact-action" type="button" title="Päivitä laitteiden yhteystiedot, lämpömittarit ja spot-hinnat">↻ Päivitä</button><button id="logoutBtn" class="quiet-action" type="button">Kirjaudu ulos</button>
@@ -489,15 +505,17 @@ html[data-theme="dark"] #homePage button.price-bar-col.spot-selected{background:
 <section class="card"><h2>Spot-hinta <small class="muted" style="font-size:13px;font-weight:500">snt/kWh, sis. ALV 25,5 %</small></h2><div id="homePriceMessage" class="muted"></div><div id="homeSpotRows" class="price-charts"><p class="muted">Hintoja ei ole vielä haettu.</p></div></section>
 </div>
 <div id="devicePage" class="hidden"><div class="pagebar"><button id="backHomeBtn" class="secondary">← Etusivu</button><button id="openPowerBtn" class="secondary hidden">Kulutus</button><button id="openSettingsBtn" class="secondary">Siirry asetuksiin</button></div>
-<div id="deviceHeader" class="card"><h2 id="devicePageTitle">Laite</h2><div id="channelPanel" class="channel-panel hidden"><div id="channelTabs" class="channel-tabs" aria-label="Valitse ohjattava lähtö"></div><p id="channelStatus" class="small-muted"></p></div></div>
+<div id="deviceHeader" class="card"><h2 id="devicePageTitle">Laite</h2><div id="channelPanel" class="channel-panel hidden"><div id="channelTabs" class="channel-tabs" aria-label="Valitse ohjattava lähtö"></div><p id="channelStatus" class="small-muted"></p></div><div id="pro3LivePanel" class="pro3-live-panel hidden">
+<button id="pro3LiveToggle" type="button" class="tile-state cloud-page-state relay-state-button unknown" disabled><span class="relay-indicator" aria-hidden="true"></span><span id="pro3LiveLabel">–</span></button>
+<div class="cloud-page-actions"><button id="pro3LiveRefresh" class="secondary" type="button">↻ Päivitä tila</button></div><div id="pro3LiveNote" class="small-muted" role="status"></div>
+</div></div>
 <section id="cloudDeviceSection" class="card hidden">
 <h2>Käsiohjaus</h2>
-<div id="cloudDeviceState" class="tile-state cloud-page-state unknown">
+<button id="cloudDeviceToggle" type="button" class="tile-state cloud-page-state relay-state-button unknown" disabled>
 <span class="relay-indicator" aria-hidden="true"></span><span id="cloudDeviceLabel">Ei tilatietoa</span><strong id="cloudDevicePower" class="card-power">– W</strong>
-</div>
+</button>
 <div id="deviceCountdown" class="countdown"></div>
 <div class="cloud-page-actions">
-<button id="cloudDeviceToggle" type="button" disabled>Kytke päälle</button>
 <button id="cloudDeviceRefresh" class="secondary" type="button">↻ Päivitä tila</button>
 </div>
 <div id="cloudTimerState" class="small-muted" role="status"></div>
@@ -766,6 +784,7 @@ function showChannelTabs(){
   $("channelSettingsLabel").textContent=uiText("Lähtö ","Output ")+(activeChannel+1)+uiText(" – ohjausasetukset"," – control settings");
   const c=channelDrafts.find(x=>x.channel_id===activeChannel);
   $("scheduleTitle").textContent=uiText("Ohjaussuunnitelma – ","Control schedule – ")+c.name;
+  renderPro3Page();
   $("channelStatus").textContent=current?.config?.relay_control_enabled?"":uiText("Laitteen automaattiohjaus estetty","Device automatic control disabled");
   $("channelStatus").classList.toggle("hidden",!!current?.config?.relay_control_enabled);
 }
@@ -1231,7 +1250,8 @@ function resetPowerView(){
 // Selaimessa käytetään vain tavallista kirjautumisistuntoa.
 const CLOUD_MODEL="SHPLG-S",PLUS_MODEL="SNPL-00112EU",CLOUD_FRESH_MS=2*60000,CLOUD_REQUEST_GAP=2000;
 const CLOUD_RETRY_DELAYS=[0,2500,5000];
-let plusCloudLinks=new Set();
+let plusCloudLinks=new Set(),pro3CloudLinks=new Set();
+let pro3States=new Map(),pro3Errors=new Map(),pro3Notes=new Map();
 let cloudStates=new Map(),cloudNotes=new Map(),cloudReadErrors=new Map(),cloudUnconfirmed=new Set(),cloudPending=null,lastCloudCall=0;
 // Native timer configuration: Supabase desired vs gateway verified actual.
 const NATIVE_TIMER_IDS=["nativeOffEnabled","nativeOffH","nativeOffM","nativeOffS","nativeOnEnabled","nativeOnH","nativeOnM","nativeOnS"];
@@ -1591,6 +1611,105 @@ async function savePlusTimer(){
   }catch(e){if(valid()){plusTimerNotice=uiText("Tallennusta ei vahvistettu. Palauta tallennetut asetukset ennen uutta yritystä.","Save not confirmed. Restore saved settings before retrying.");plusTimerRow=null}}
   finally{if(valid()){plusTimerSaving=false;renderPlusTimers()}}
 }
+function isPro3Cloud(d){return d?.model===PRO3_MODEL&&pro3CloudLinks.has(d.id)}
+function pro3Report(d){
+  const report=relayReports.get(d.id),cloud=pro3States.get(d.id);
+  if(cloud&&(!report||Date.parse(cloud.checked_at)>=Date.parse(report.reported_at))){
+    return {relay_state:cloud.relays,reported_at:cloud.checked_at,cloud:true};
+  }
+  return report;
+}
+function pro3Badge(d,i){
+  if(pro3Errors.has(d.id))return [uiText("Päivitä tila","Refresh status"),"unknown"];
+  const report=pro3Report(d);
+  return relayBadge(report,i,3);
+}
+function pro3CanSwitch(d,i){
+  return !!activeUser&&!cloudPending&&!dashboardEditing&&isPro3Cloud(d)&&d.enabled!==false&&
+    Number.isInteger(i)&&i>=0&&i<3&&pro3Badge(d,i)[1]!=="unknown";
+}
+function pro3ActionLabel(d,i){
+  const state=pro3Badge(d,i)[1];
+  return pro3CanSwitch(d,i)?state==="on"?uiText("Kytke pois","Turn off"):uiText("Kytke päälle","Turn on"):uiText("Ohjaus ei käytettävissä","Control unavailable");
+}
+function pro3Note(d){return [pro3Notes.get(d.id),pro3Errors.get(d.id)].filter(Boolean).join(" ")}
+function renderPro3Page(){
+  const d=chosen,visible=isPro3Cloud(d);
+  $("pro3LivePanel").classList.toggle("hidden",!visible);
+  if(!visible)return;
+  const [label,cls]=pro3Badge(d,activeChannel),b=$("pro3LiveToggle");
+  b.className="tile-state cloud-page-state relay-state-button "+cls;
+  $("pro3LiveLabel").textContent=label;
+  b.setAttribute("aria-label",uiText("Lähtö ","Output ")+(activeChannel+1)+" – "+pro3ActionLabel(d,activeChannel));
+  b.title=pro3ActionLabel(d,activeChannel);
+  b.disabled=!pro3CanSwitch(d,activeChannel)||operationBusy();
+  b.setAttribute("aria-busy",String(cloudPending?.kind==="pro3-set"&&cloudPending.deviceId===d.id));
+  $("pro3LiveRefresh").disabled=!!cloudPending;
+  $("pro3LiveNote").textContent=pro3Note(d);
+}
+async function readPro3Status(job,d){
+  try{
+    const r=await cloudCall({action:"status",device_id:d.id},job,"shelly-pro3-live");
+    if(!validCloudJob(job))return null;
+    if(r.device_id!==d.id||r.model!==PRO3_MODEL||typeof r.online!=="boolean"||
+       !cloudFresh(r)||!Array.isArray(r.relays)||r.relays.length!==3||
+       !r.relays.every(v=>v===null||typeof v==="boolean"))throw Error("Invalid relay status");
+    pro3States.set(d.id,r);
+    if(!r.online||r.relays.some(v=>typeof v!=="boolean")){
+      pro3Errors.set(d.id,uiText("Pilvestä ei saatu kaikkien releiden tilaa.","Cloud did not return all relay states."));
+      return null;
+    }
+    pro3Errors.delete(d.id);return r;
+  }catch(e){
+    if(validCloudJob(job))pro3Errors.set(d.id,uiText("Pilvitilan haku epäonnistui","Cloud status request failed")+(e?.httpStatus?" (HTTP "+e.httpStatus+")":"")+".");
+    return null;
+  }
+}
+async function refreshPro3(d=null){
+  const gen=sessionGeneration;
+  const targets=d?[d]:deviceRows.filter(x=>isPro3Cloud(x)&&placeForDevice(x.id)===placeState.active);
+  for(const target of targets){
+    while(cloudPending){await cloudPending.promise;if(gen!==sessionGeneration||!activeUser)return false}
+    if(gen!==sessionGeneration||!activeUser)return false;
+    if(!isPro3Cloud(target)||target.enabled===false)continue;
+    await startCloudJob("pro3-status",async job=>{
+      pro3Notes.delete(target.id);return !!await readPro3Status(job,target);
+    },target.id);
+  }
+  return true;
+}
+async function togglePro3(d,i){
+  if(!pro3CanSwitch(d,i)||operationBusy())return false;
+  const expected=pro3Badge(d,i)[1]==="on",on=!expected;
+  return startCloudJob("pro3-set",async job=>{
+    pro3Notes.delete(d.id);
+    // Compare the displayed state with the actual cloud state before issuing a write.
+    const before=await readPro3Status(job,d);
+    if(!before||!validCloudJob(job))return false;
+    if(before.relays[i]!==expected){
+      pro3Notes.set(d.id,uiText("Tila oli jo muuttunut. Tarkista ja paina uudelleen.","State already changed. Check and press again."));
+      return false;
+    }
+    let accepted=false;
+    try{
+      const data=await cloudCall({action:"set",device_id:d.id,channel:i,on},job,"shelly-pro3-live");
+      accepted=data.device_id===d.id&&data.channel===i&&data.requested_on===on&&data.confirmation==="cloud_accepted";
+    }catch(e){}
+    if(!validCloudJob(job))return false;
+    // Confirm with a read only; never retry the command.
+    for(let n=0;n<3;n++){
+      const after=await readPro3Status(job,d);
+      if(!validCloudJob(job))return false;
+      if(after?.relays[i]===on){
+        pro3Notes.set(d.id,accepted?uiText("Releen tila vahvistettu.","Relay state confirmed."):uiText("Tila näkyy, komennon tulos epäselvä.","State read; command outcome unclear."));
+        return accepted;
+      }
+      if(!accepted||!after)break;
+    }
+    pro3Errors.set(d.id,uiText("Kytkentää ei vahvistettu. Päivitä ennen uutta ohjausta.","Switch not confirmed. Refresh before retrying."));
+    return false;
+  },d.id);
+}
 function isCloudDevice(d){return d?.model===CLOUD_MODEL||isPlusCloud(d)}
 function isPlusCloud(d){return d?.model===PLUS_MODEL&&plusCloudLinks.has(d.id)}
 function isNativeCloud(d){return d?.model===CLOUD_MODEL}
@@ -1725,13 +1844,15 @@ function updateCountdowns(){
 function renderCloudPage(){
   if(!isCloudDevice(chosen))return;
   const d=chosen,r=cloudStates.get(d.id),[label,cls]=cloudBadge(d);
-  $("cloudDeviceState").className="tile-state cloud-page-state "+cls;
+  $("cloudDeviceToggle").className="tile-state cloud-page-state relay-state-button "+cls;
   $("cloudDeviceLabel").textContent=label;
   $("deviceCountdown").textContent=countdownText(d);
   $("cloudDevicePower").textContent=cloudPower(d);
   $("cloudDeviceConnection").textContent=cloudConnection(d)[0];
   $("cloudDeviceChecked").textContent=r?uiText("Pilvestä haettu ","Cloud status checked ")+sensorDate(r.checked_at):uiText("Ei tilatietoa","No status");
-  $("cloudDeviceToggle").textContent=cloudButtonLabel(d);
+  $("cloudDeviceToggle").setAttribute("aria-label",d.name+" – "+cloudButtonLabel(d));
+  $("cloudDeviceToggle").setAttribute("aria-busy",String(cloudPending?.kind==="set"&&cloudPending.deviceId===d.id));
+  $("cloudDeviceToggle").title=cloudButtonLabel(d);
   $("cloudDeviceToggle").disabled=!cloudCanSwitch(d);
   $("cloudTimerStart").disabled=!cloudCanTimedOn(d)||readCloudDuration()===null;
   $("cloudTimerState").textContent=cloudUsable(d.id,r)&&r?.online===true&&r.has_timer===true?
@@ -1750,10 +1871,11 @@ function renderDeviceMode(){
   $("scriptDeviceSettings").classList.toggle("hidden",cloud||meter);
   $("openSettingsBtn").classList.toggle("hidden",cloud||meter);
   if(cloud){renderPowerLatest();renderCloudPage()}
+  renderPro3Page();
 }
 function renderCloudUI(){
   if(activePage==="homePage"&&!dashboardEditing)renderDashboard();
-  else if(activePage==="devicePage"&&isCloudDevice(chosen))renderCloudPage();
+  else if(activePage==="devicePage"){if(isCloudDevice(chosen))renderCloudPage();else if(isPro3Cloud(chosen))renderPro3Page()}
 }
 function validCloudJob(job){return job.gen===sessionGeneration&&job.user===activeUser&&!!activeUser&&cloudPending===job}
 async function cloudCall(body,job,functionName="shelly-cloud",wanted=()=>true){
@@ -1999,7 +2121,7 @@ function createMeterCard(c){
   const refresh=sensorText("button","compact-action meter-refresh",meterPending?.id===d.id?uiText("Haetaan…","Reading…"):uiText("↻ Päivitä","↻ Refresh"));
   refresh.type="button";refresh.disabled=dashboardEditing||!!meterPending||d.enabled===false;
   refresh.setAttribute("aria-label",uiText("Päivitä hetkellinen teho","Refresh instantaneous power"));
-  refresh.onclick=e=>{e.stopPropagation();if(!refresh.disabled)return requestMeterNow(d)};actions.append(refresh);
+  refresh.onclick=async e=>{e.stopPropagation();if(!refresh.disabled){await requestMeterNow(d);if(activePage==="homePage"&&!document.hidden)await refreshPro3()}};actions.append(refresh);
   const foot=sensorText("div","tile-details","");
   foot.append(sensorText("div","device-model",uiText("Laite: ","Device: ")+"Shelly Pro 3EM"),sensorText("div","",meterReadingTime(sample)));
   if(meterCloudErrors.has(d.id))foot.append(sensorText("div","small-muted meter-live-note",meterCloudErrors.get(d.id)));
@@ -2012,7 +2134,7 @@ function createMeterCard(c){
 }
 function createRelayCard(c){
   const d=c.device,i=c.channel,count=c.count;
-  const cloud=isCloudDevice(d),report=relayReports.get(d.id),[label,cls]=cloud?cloudBadge(d):relayBadge(report,i,count);
+  const cloud=isCloudDevice(d),pro3=isPro3Cloud(d),report=pro3?pro3Report(d):relayReports.get(d.id),[label,cls]=cloud?cloudBadge(d):pro3?pro3Badge(d,i):relayBadge(report,i,count);
   const channelName=(homeChannelNames.get(d.id)||[]).find(x=>x.channel_id===i)?.name;
   const name=count===3?channelName||uiText("Rele ","Relay ")+(i+1):d.name;
   const el=sensorText("article","dashboard-tile relay-tile","");
@@ -2024,7 +2146,15 @@ function createRelayCard(c){
   if(count===3)head.append(sensorText("span","small-muted",uiText("Lähtö ","Output ")+(i+1)));
 
 
-  const state=sensorText("div","tile-state "+cls,"");
+  const canControl=cloud||pro3;
+  const state=sensorText(canControl?"button":"div","tile-state "+cls+(canControl?" relay-state-button":""),"");
+  if(canControl){
+    state.type="button";state.disabled=dashboardEditing||!(cloud?cloudCanSwitch(d):pro3CanSwitch(d,i));
+    const action=cloud?cloudButtonLabel(d):pro3ActionLabel(d,i);
+    state.setAttribute("aria-label",name+" – "+action);state.title=action;
+    state.setAttribute("aria-busy",String(!!cloudPending&&cloudPending.deviceId===d.id&&["set","pro3-set"].includes(cloudPending.kind)));
+    state.onclick=e=>{e.stopPropagation();if(!state.disabled&&!dashboardEditing)return cloud?toggleCloudDevice(d):togglePro3(d,i)};
+  }
   const light=sensorText("span","relay-indicator","");light.setAttribute("aria-hidden","true");
   state.append(light,sensorText("span","",label));
   if(cloud){
@@ -2036,23 +2166,19 @@ function createRelayCard(c){
     state.append(watts);
   }
   const actions=sensorText("div","device-actions","");
-  const s=cloud?cloudConnection(d):status(d.last_seen_at);
+  const s=cloud?cloudConnection(d):pro3&&report?.cloud&&!pro3Errors.has(d.id)&&cls!=="unknown"?[uiText("Pilviyhteys kunnossa","Cloud connection OK"),"online"]:status(d.last_seen_at);
   actions.append(sensorText("span","status "+s[1],s[0]));
   const details=sensorText("div","tile-details","");
   if(count===3)details.append(sensorText("div","",uiText("Laite: ","Device: ")+d.name));
   else if(d.model)details.append(sensorText("div","device-model",uiText("Laite: ","Device: ")+(d.model==="SNPL-00112EU"?"Shelly Plus Plug S":cloud?"Shelly Plug S":d.model)));
   const cr=cloudStates.get(d.id);
-  details.append(sensorText("div","",cloud?(cr?uiText("Pilvestä haettu ","Cloud status checked ")+sensorDate(cr.checked_at):uiText("Pilvitilaa ei ole haettu","Cloud status not loaded")):(report?.reported_at?uiText("Reletila ","Relay state ")+sensorDate(report.reported_at):uiText("Reletilaa ei ole ilmoitettu","Relay state not reported"))));
+  details.append(sensorText("div","",cloud?(cr?uiText("Pilvestä haettu ","Cloud status checked ")+sensorDate(cr.checked_at):uiText("Pilvitilaa ei ole haettu","Cloud status not loaded")):(report?.reported_at?(report.cloud?uiText("Pilvestä haettu ","Cloud status checked "):uiText("Reletila ","Relay state "))+sensorDate(report.reported_at):uiText("Reletilaa ei ole ilmoitettu","Relay state not reported"))));
   if(dashboardEditing)details.append(sensorText("div","",[d.model,d.firmware].filter(Boolean).join(" · ")));
   el.append(head,state);
   if(cloud){const cd=sensorText("div","countdown",countdownText(d));cd.dataset.countdownId=d.id;el.append(cd)}
   el.append(actions);
-  if(cloud&&!dashboardEditing){
-    const toggle=sensorText("button","cloud-switch",cloudButtonLabel(d));toggle.type="button";
-    toggle.disabled=!cloudCanSwitch(d);toggle.setAttribute("aria-label",d.name+" – "+cloudButtonLabel(d));
-    toggle.onclick=e=>{e.stopPropagation();if(!toggle.disabled)return toggleCloudDevice(d)};
-    el.append(toggle);
-    const note=cloudNote(d);if(note)el.append(sensorText("div","cloud-note",note));
+  if((cloud||pro3)&&!dashboardEditing){
+    const note=cloud?cloudNote(d):pro3Note(d);if(note)el.append(sensorText("div","cloud-note",note));
   }
   el.append(details);
   if(dashboardEditing){
@@ -2286,6 +2412,14 @@ async function loadDevices(quiet=false){
         if($("deviceMessage").textContent===uiText("Plus-laitteiden pilvirekisterin haku epäonnistui.","Could not load Plus cloud registry."))msg("deviceMessage","");
       }catch(e){if(generation!==sessionGeneration)return [];msg("deviceMessage",uiText("Plus-laitteiden pilvirekisterin haku epäonnistui.","Could not load Plus cloud registry."),"error")}
     }else plusCloudLinks.clear();
+    if(deviceRows.some(d=>d.model===PRO3_MODEL)){
+      try{
+        const links=await db.from("device_cloud_links").select("device_id,cloud_model").eq("cloud_model",PRO3_MODEL);
+        if(generation!==sessionGeneration)return [];
+        if(links.error||!Array.isArray(links.data))throw Error("Pro 3 registry");
+        pro3CloudLinks=new Set(links.data.filter(l=>l.cloud_model===PRO3_MODEL&&deviceRows.some(d=>d.id===l.device_id&&d.model===PRO3_MODEL)).map(l=>l.device_id));
+      }catch(e){if(generation!==sessionGeneration)return [];pro3CloudLinks.clear()}
+    }else pro3CloudLinks.clear();
     // Reletilat ovat erillisiä laskennallisesta suunnitelmasta.
     const proIds=deviceRows.filter(d=>d.model===PRO3_MODEL).map(d=>d.id);
     const [reports,configs]=await Promise.all([
@@ -2827,7 +2961,7 @@ let pagesReady=false;
 function userKey(session){return session?.user?.id||session?.user?.email||null}
 function clearUserState(){
   stopMeterLive();meterCloudReadings.clear();meterCloudErrors.clear();meterPending=null;clearAllPlusPowerFollowups();nativeCountdownAnchors.clear();
-  plusCountdowns.clear();countdownLoading=null;countdownRetryAfter=0;plusCloudLinks.clear();cloudStates.clear();cloudNotes.clear();cloudReadErrors.clear();cloudUnconfirmed.clear();cloudPending=null;lastCloudCall=0;resetPlusTimer();
+  plusCountdowns.clear();countdownLoading=null;countdownRetryAfter=0;plusCloudLinks.clear();pro3CloudLinks.clear();pro3States.clear();pro3Errors.clear();pro3Notes.clear();cloudStates.clear();cloudNotes.clear();cloudReadErrors.clear();cloudUnconfirmed.clear();cloudPending=null;lastCloudCall=0;resetPlusTimer();
   if(cloudTimerWake!==null&&typeof window.clearTimeout==="function")window.clearTimeout(cloudTimerWake);cloudTimerWake=null;resetNativeTimers();
   latestPower.clear();powerLatestFailed=false;powerLatestLoading=null;powerRequest++;
   sensorGateways.clear();sensorLabels.clear();sensorLabelsReady=false;deviceRows=[];relayReports.clear();homeChannelNames.clear();homeDeviceLoading=null;$("devices").textContent="";msg("deviceMessage","");msg("sensorNameMessage","");sensorLoadingGeneration=null;dashboardSensors=[];dashboardLayout={order:[],sizes:{}};placeState=defaultPlaces();setDashboardEditing(false);msg("dashboardMessage","");$("devicesUpdated").textContent="";$("sensorsUpdated").textContent="";msg("sensorMessage",uiText("Mittauksia ei ole vielä haettu.","Measurements not loaded yet."),"muted");
@@ -2907,7 +3041,7 @@ $("deletePlaceBtn").onclick=deletePlace;
 $("resetDashboardBtn").onclick=()=>{if(!dashboardEditing||!window.confirm(uiText("Palautetaanko tämän käyttöpaikan korttien oletusjärjestys ja normaalikoko?","Reset the default card order and sizes for this location?")))return;const keys=new Set(dashboardCards().map(c=>c.key));dashboardLayout.order=dashboardLayout.order.filter(k=>!keys.has(k));for(const k of keys)delete dashboardLayout.sizes[k];saveDashboard();renderDashboard();};
 $("refreshBtn").onclick=async()=>{
   $("refreshBtn").disabled=true;
-  try{const devices=await loadDevices();if(chosen){const d=devices.find(x=>x.id===chosen.id);if(d)chosen=d;}await Promise.all([loadHomeSpotPrices(),loadSensors(),loadCloudStatus(undefined,true)]);}
+  try{const devices=await loadDevices();if(chosen){const d=devices.find(x=>x.id===chosen.id);if(d)chosen=d;}await Promise.all([loadHomeSpotPrices(),loadSensors(),loadCloudStatus(undefined,true)]);await refreshPro3();}
   finally{$("refreshBtn").disabled=false;}
 };
 $("backHomeBtn").onclick=async()=>{showPage("homePage");await loadDevices(true);loadSensors()};$("settingsHomeBtn").onclick=async()=>{showPage("homePage");await loadDevices(true);loadSensors()};$("openSettingsBtn").onclick=()=>$("deviceSettingsAnchor").scrollIntoView({behavior:"smooth",block:"start"});$("backScheduleBtn").onclick=()=>showPage("devicePage");
@@ -2943,7 +3077,7 @@ function updateCurrentHour(){
 }
 if(typeof setInterval==="function"){setInterval(updateCountdowns,1000);setInterval(()=>{if(activeUser&&!document.hidden)loadCountdowns()},15000)}
 if(typeof setInterval==="function")setInterval(()=>{
-  if(activeUser&&activePage==="devicePage"&&!document.hidden){if(isCloudDevice(chosen)){loadCloudStatus(chosen.id);if(isNativeCloud(chosen))loadNativeTimers(chosen.id);if(isPlusCloud(chosen)){loadPowerLatest();loadCountdowns()}}else{updateCurrentHour();loadPowerLatest()}}
+  if(activeUser&&activePage==="devicePage"&&!document.hidden){if(isCloudDevice(chosen)){loadCloudStatus(chosen.id);if(isNativeCloud(chosen))loadNativeTimers(chosen.id);if(isPlusCloud(chosen)){loadPowerLatest();loadCountdowns()}}else{updateCurrentHour();loadPowerLatest();if(isPro3Cloud(chosen))renderPro3Page()}}
   if(activeUser&&viewReady&&activePage==="homePage"&&!document.hidden&&!dashboardEditing){loadDevices(true);loadSensors()}
 },60000);
 $("meterLiveToggle").onclick=toggleMeterLive;
@@ -2967,6 +3101,8 @@ $("meterHistoryChannel").onchange=()=>{
   meterHistoryChannel=value;loadPowerHistory();
 };
 $("cloudDeviceToggle").onclick=()=>{if(isCloudDevice(chosen))return toggleCloudDevice(chosen)};
+$("pro3LiveToggle").onclick=()=>{if(isPro3Cloud(chosen))return togglePro3(chosen,activeChannel)};
+$("pro3LiveRefresh").onclick=()=>{if(isPro3Cloud(chosen))return refreshPro3(chosen)};
 for(const id of ["cloudTimerH","cloudTimerM","cloudTimerS"])$(id).addEventListener("input",()=>renderCloudPage());
 $("cloudTimerStart").onclick=()=>{
   if(!isNativeCloud(chosen)||!nativeTimerLoaded||nativeTimerRow||!cloudCanTimedOn(chosen))return;
