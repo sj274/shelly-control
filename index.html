@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shelly Control</title>
-<meta name="application-version" content="PWA 3">
+<meta name="application-version" content="PWA 4">
 <meta name="theme-color" content="#192631">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -435,6 +435,26 @@ html[data-theme="dark"] .app-footer{border-color:#455a6b}
   .app-footer #editDashboardBtn{min-height:38px}
 }
 
+/* PWA V4: three-phase energy meter, 2027-01-01 */
+.meter-tile{cursor:pointer}.meter-tile:hover{border-color:#5491bf}
+.meter-tile .meter-total{font-size:clamp(20px,4.5vw,28px);font-weight:750;font-variant-numeric:tabular-nums;line-height:1.2}
+.meter-phases-mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;font-size:12px;line-height:1.4;font-variant-numeric:tabular-nums}
+.meter-phases-mini span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meter-phases-mini strong{display:block;font-size:13px;font-variant-numeric:tabular-nums}
+.meter-phases{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:10px 0 16px;font-size:14px}
+.meter-phases th,.meter-phases td{text-align:right;padding:8px 6px;border-bottom:1px solid #dce2e8;white-space:nowrap}
+.meter-phases th:first-child,.meter-phases td:first-child{text-align:left}
+html[data-theme="dark"] .meter-phases th,html[data-theme="dark"] .meter-phases td{border-color:#3a4958}
+.meter-history-selector{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.meter-history-selector label{margin:0}.meter-history-selector select{width:auto;min-width:120px;max-width:100%;margin:0}
+.meter-hour-chart{display:grid;gap:3px;align-items:end;margin:12px 0 4px;min-width:0}
+.meter-hour-button{display:flex;flex-direction:column;justify-content:end;align-items:stretch;min-width:0;height:108px;padding:0!important;margin:0!important;border:0!important;border-radius:4px;background:transparent!important;color:inherit!important;cursor:pointer;box-shadow:none!important;touch-action:manipulation}
+.meter-hour-button .meter-hour-track{height:82px;display:flex;align-items:end;background:#e8edf2;border-radius:3px;overflow:hidden}
+.meter-hour-fill{width:100%;background:#3782b6;border-radius:3px 3px 0 0}.meter-hour-fill.partial{background:#86a8c1}
+.meter-hour-button[aria-pressed="true"] .meter-hour-track{outline:2px solid #1769aa;outline-offset:1px}
+.meter-hour-label{height:21px;font-size:10px;line-height:21px;text-align:center;white-space:nowrap;color:inherit}
+html[data-theme="dark"] .meter-hour-track{background:#2b3c4b}html[data-theme="dark"] .meter-hour-fill{background:#6bacd6}html[data-theme="dark"] .meter-hour-fill.partial{background:#607d95}
+@media(max-width:600px){.meter-phases{font-size:12px}.meter-phases th,.meter-phases td{padding:7px 4px}.meter-hour-chart{gap:2px}.meter-hour-label{font-size:9px}.meter-phases-mini{font-size:11px}.meter-phases-mini strong{font-size:11px}}
 </style></head><body><main>
 <div class="topbar"><h1>Shelly-ohjaus</h1><div id="homeTopActions" class="top-actions hidden">
 <button id="refreshBtn" class="compact-action" type="button" title="Päivitä laitteiden yhteystiedot, lämpömittarit ja spot-hinnat">↻ Päivitä</button><button id="logoutBtn" class="quiet-action" type="button">Kirjaudu ulos</button>
@@ -575,6 +595,10 @@ html[data-theme="dark"] .app-footer{border-color:#455a6b}
 </section>
 </div><section id="powerSection" class="card hidden">
 <h2>Kulutus</h2>
+<div id="meterPhaseSection" class="hidden">
+<table class="meter-phases"><thead><tr><th id="meterPhaseHeading" scope="col">Vaihe</th><th id="meterPowerHeading" scope="col">Teho (W)</th><th id="meterVoltageHeading" scope="col">Jännite (V)</th><th id="meterCurrentHeading" scope="col">Virta (A)</th></tr></thead><tbody id="meterPhaseRows"></tbody></table>
+</div>
+<div id="meterHistorySelector" class="meter-history-selector hidden"><label id="meterHistoryLabel" for="meterHistoryChannel">Kulutuskanava</label><select id="meterHistoryChannel"><option id="meterTotalOption" value="0">Yhteensä</option><option value="1">L1</option><option value="2">L2</option><option value="3">L3</option></select></div>
 <div class="power-periods" aria-label="Valitse kulutusjakso">
 <button id="powerToday" type="button" class="secondary" aria-pressed="true">Tänään</button>
 <button id="powerLast24" type="button" class="secondary" aria-pressed="false">Viimeiset 24 h</button>
@@ -686,7 +710,8 @@ $("uiLanguage").onchange=()=>{
  window.location.reload();
 };
 
-const PRO3_MODEL="SPSW-003XE16EU";
+const PRO3_MODEL="SPSW-003XE16EU", METER_MODEL="SPEM-003CEBEU";
+function isMeter(d){return d?.model===METER_MODEL}
 let activeChannel=0,channelDrafts=[],channelLoading=false;
 function isPro3(){return chosen?.model===PRO3_MODEL}
 function channelReady(){return !isPro3()||channelDrafts.length===3&&!!channelDrafts.find(c=>c.channel_id===activeChannel)}
@@ -929,12 +954,13 @@ function setDashboardEditing(value){
 }
 // Tehomittaukset ovat vain luettavia. Ne eivät muuta ohjausasetuksia.
 let latestPower=new Map(),powerLatestFailed=false,powerLatestLoading=null;
-let powerRequest=0,powerPeriod="today";
+let powerRequest=0,powerPeriod="today",meterHistoryChannel=0;
+function powerHistoryChannel(){return isMeter(chosen)?meterHistoryChannel:activeChannel}
 const POWER_STALE_MS=12*60000,POWER_GAP_MS=15*60000;
 const powerKey=(id,channel)=>id+":"+channel;
 const powerFmt=(n,d=0)=>n.toLocaleString(uiText("fi-FI","en-GB"),{minimumFractionDigits:d,maximumFractionDigits:d});
 function hasPower(d,channel){
-  return !!d&&!isNativeCloud(d)&&(latestPower.has(powerKey(d.id,channel))||(d.model==="SNPL-00112EU"&&channel===0));
+  return !!d&&!isNativeCloud(d)&&(isMeter(d)&&channel===0||latestPower.has(powerKey(d.id,channel))||(d.model==="SNPL-00112EU"&&channel===0));
 }
 function freshPower(r,now=Date.now()){
   const time=Date.parse(r?.measured_at);
@@ -943,10 +969,35 @@ function freshPower(r,now=Date.now()){
 function powerTime(t){
   return new Date(t).toLocaleString(uiText("fi-FI","en-GB"),{timeZone:"Europe/Helsinki",day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 }
+function meterPhaseSample(d,channel){
+  const total=latestPower.get(powerKey(d.id,0)),r=latestPower.get(powerKey(d.id,channel));
+  return freshPower(total)&&freshPower(r)&&r.measured_at===total.measured_at?r:null;
+}
+function renderMeterPhases(){
+  const meter=isMeter(chosen);
+  $("meterPhaseSection").classList.toggle("hidden",!meter);
+  $("meterHistorySelector").classList.toggle("hidden",!meter);
+  $("meterPhaseRows").textContent="";
+  if(!meter)return;
+  $("meterPhaseHeading").textContent=uiText("Vaihe","Phase");
+  $("meterPowerHeading").textContent=uiText("Teho (W)","Power (W)");
+  $("meterVoltageHeading").textContent=uiText("Jännite (V)","Voltage (V)");
+  $("meterCurrentHeading").textContent=uiText("Virta (A)","Current (A)");
+  $("meterHistoryLabel").textContent=uiText("Kulutuskanava","Consumption channel");
+  $("meterTotalOption").textContent=uiText("Yhteensä","Total");
+  $("meterHistoryChannel").value=String(meterHistoryChannel);
+  for(let i=1;i<=3;i++){
+    const r=meterPhaseSample(chosen,i),tr=document.createElement("tr");
+    const heading=sensorText("th","","L"+i);heading.setAttribute("scope","row");tr.append(heading);
+    for(const [key,dec] of [["power_w",0],["voltage_v",1],["current_a",2]])tr.append(sensorText("td","",Number.isFinite(r?.[key])?powerFmt(r[key],dec):"–"));
+    $("meterPhaseRows").append(tr);
+  }
+}
 function renderPowerLatest(){
   const visible=hasPower(chosen,activeChannel);
+  renderMeterPhases();
   $("powerSection").classList.toggle("hidden",!visible);
-  $("openPowerBtn").classList.toggle("hidden",!visible);
+  $("openPowerBtn").classList.toggle("hidden",!visible||isMeter(chosen));
   if(!visible)return;
   const r=latestPower.get(powerKey(chosen.id,activeChannel)),fresh=freshPower(r);
   $("powerNow").textContent=fresh?powerFmt(r.power_w)+" W":"– W";
@@ -957,6 +1008,8 @@ function renderPowerLatest(){
 async function loadPowerLatest(){
   if(!activeUser||powerLatestLoading===sessionGeneration)return;
   const gen=sessionGeneration;powerLatestLoading=gen;
+  const meterId=isMeter(chosen)&&activePage==="devicePage"?chosen.id:null;
+  const prior=meterId?latestPower.get(powerKey(meterId,0))?.measured_at:null;
   try{
     const {data,error}=await db.from("device_power_latest").select("device_id,channel_id,measured_at,power_w,voltage_v,current_a,energy_total_wh");
     if(gen!==sessionGeneration)return;
@@ -967,7 +1020,12 @@ async function loadPowerLatest(){
   finally{if(powerLatestLoading===gen)powerLatestLoading=null}
   if(gen!==sessionGeneration)return;
   if(activePage==="homePage"&&!dashboardEditing)renderDashboard();
-  if(activePage==="devicePage")renderPowerLatest();
+  if(activePage==="devicePage"){
+    renderPowerLatest();
+    const stamp=meterId?latestPower.get(powerKey(meterId,0))?.measured_at:null;
+    if(!powerLatestFailed&&meterId&&chosen?.id===meterId&&stamp&&stamp!==prior&&
+       (powerPeriod==="today"||powerPeriod==="last24")&&!$("powerRefresh").disabled)loadPowerHistory();
+  }
 }
 const powerDateFormat=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Helsinki",year:"numeric",month:"2-digit",day:"2-digit"});
 const powerClockFormat=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Helsinki",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
@@ -992,6 +1050,14 @@ function powerRange(kind,now=Date.now()){
     if(b>a)days.push({day,start:a,end:b});
   }
   return {start,end,days,now};
+}
+function meterHourlyRange(range){
+  const buckets=[];
+  for(let t=Math.floor(range.start/3600000)*3600000;t<range.end;t+=3600000){
+    const start=Math.max(range.start,t),end=Math.min(range.end,t+3600000);
+    if(end>start)buckets.push({day:powerDay(t),start,end,hour:t});
+  }
+  return {...range,days:buckets,hourly:true};
 }
 function summarizePower(rows,range){
   const samples=rows.map(r=>({time:Date.parse(r.measured_at),wh:r.energy_total_wh}))
@@ -1048,12 +1114,14 @@ function renderPowerHistory(result,range){
   else{
     notes.push(uiText("Mittausjakso ","Measurement period ")+powerTime(result.first)+" – "+powerTime(result.last));
     if(result.partial)notes.push(uiText("Osittainen mittausjakso – kaikki valitun jakson kulutus ei ole mukana.","Partial measurement period – some consumption is missing."));
-    if(result.estimated)notes.push(uiText("Vuorokausirajoilla arvioitu.","Estimated at day boundaries."));
+    if(result.estimated)notes.push(range.hourly?uiText("Tuntirajoilla arvioitu.","Estimated at hour boundaries."):uiText("Vuorokausirajoilla arvioitu.","Estimated at day boundaries."));
   }
   if(result.gaps)notes.push(uiText("Mittauskatkoja: ","Measurement gaps: ")+result.gaps+uiText(". Pitkät katkot jakson sisällä sisältyvät laskurien erotukseen; rajan ylittäviä pitkiä katkoja ei lasketa.",". Long gaps inside the period are included in the counter difference; long gaps across period boundaries are excluded."));
   if(result.resets)notes.push(uiText("Energialaskurin nollautumisia: ","Energy counter resets: ")+result.resets+uiText(". Nollautumisväliä ei laskettu.",". Counter reset intervals excluded."));
   $("powerHistoryMessage").textContent=notes.join(" ");
   const chart=$("powerDaily");chart.innerHTML="";
+  chart.setAttribute("aria-label",range.hourly?uiText("Tuntikohtainen kulutus","Hourly consumption"):uiText("Päivittäinen kulutus","Daily consumption"));
+  if(range.hourly){renderMeterHours(chart,result);return}
   if(result.days.length<=1)return;
   const max=Math.max(0.001,...result.days.map(d=>d.wh));
   for(const d of result.days){
@@ -1067,13 +1135,34 @@ function renderPowerHistory(result,range){
   }
   if(result.days.some(d=>d.covered>0&&d.covered<d.end-d.start-1000))chart.append(sensorText("p","small-muted",uiText("* Päivän mittauksia puuttuu.","* Some daily measurements are missing.")));
 }
+function renderMeterHours(host,result){
+  if(!result.days.length)return;
+  const title=sensorText("h3","",uiText("Tuntikohtainen kulutus","Hourly consumption"));
+  const chart=sensorText("div","meter-hour-chart","");chart.style.gridTemplateColumns="repeat("+result.days.length+",minmax(0,1fr))";
+  const detail=sensorText("p","small-muted",uiText("Valitse palkki nähdäksesi kulutuksen.","Select a bar to see consumption."));detail.setAttribute("aria-live","polite");
+  const maximum=Math.max(.001,...result.days.map(d=>d.wh));
+  const buttons=[];
+  for(let i=0;i<result.days.length;i++){
+    const d=result.days[i],partial=d.covered>0&&d.covered<d.end-d.start-1000;
+    const hour=powerParts(powerClockFormat,d.hour).hour;
+    const label=powerTime(d.start)+" – "+powerTime(d.end)+": "+(d.covered?powerFmt(d.wh/1000,3)+" kWh"+(partial?" *":""):uiText("Ei mittauksia","No measurements"));
+    const btn=sensorText("button","meter-hour-button","");btn.type="button";btn.title=label;btn.setAttribute("aria-label",label);btn.setAttribute("aria-pressed","false");
+    const track=sensorText("span","meter-hour-track","");const fill=sensorText("span","meter-hour-fill"+(partial?" partial":""),"");fill.style.height=d.covered?Math.max(1,d.wh/maximum*100)+"%":"0%";
+    track.append(fill);btn.append(track,sensorText("span","meter-hour-label",i===0||i===result.days.length-1||Number(hour)%3===0?hour:""));
+    btn.onclick=()=>{for(const other of buttons)other.setAttribute("aria-pressed",String(other===btn));detail.textContent=label};
+    buttons.push(btn);chart.append(btn);
+  }
+  host.append(title,chart,detail);
+  if(result.days.some(d=>d.covered>0&&d.covered<d.end-d.start-1000))host.append(sensorText("p","small-muted",uiText("* Osittainen tunti.","* Partial hour.")));
+}
 const POWER_PERIOD_BUTTONS={today:"powerToday",last24:"powerLast24",week:"powerWeek",month:"powerMonth",prev:"powerPrev"};
 async function loadPowerHistory(){
-  const req=++powerRequest,gen=sessionGeneration,id=chosen?.id,channel=activeChannel;
-  if(!id||!hasPower(chosen,channel)||activePage!=="devicePage")return;
-  const isCurrent=()=>req===powerRequest&&gen===sessionGeneration&&chosen?.id===id&&activeChannel===channel&&activePage==="devicePage";
+  const req=++powerRequest,gen=sessionGeneration,id=chosen?.id,channel=powerHistoryChannel();
+  if(!id||!hasPower(chosen,activeChannel)||activePage!=="devicePage")return;
+  const isCurrent=()=>req===powerRequest&&gen===sessionGeneration&&chosen?.id===id&&powerHistoryChannel()===channel&&activePage==="devicePage";
   for(const [kind,button] of Object.entries(POWER_PERIOD_BUTTONS))$(button).setAttribute("aria-pressed",String(kind===powerPeriod));
-  const range=powerRange(powerPeriod);
+  let range=powerRange(powerPeriod);
+  if(isMeter(chosen)&&(powerPeriod==="today"||powerPeriod==="last24"))range=meterHourlyRange(range);
   $("powerEnergy").textContent="– kWh";
   $("powerDaily").innerHTML="";
   $("powerHistoryMessage").textContent=uiText("Haetaan kulutustietoja…","Loading consumption…");
@@ -1085,7 +1174,7 @@ async function loadPowerHistory(){
   finally{if(isCurrent())$("powerRefresh").disabled=false}
 }
 function resetPowerView(){
-  powerRequest++;powerPeriod="today";
+  powerRequest++;powerPeriod="today";meterHistoryChannel=0;
   $("powerDaily").innerHTML="";$("powerEnergy").textContent="– kWh";$("powerHistoryMessage").textContent="";
   $("powerRefresh").disabled=false;
   renderPowerLatest();
@@ -1572,11 +1661,11 @@ function renderCloudPage(){
   renderPlusTimers();
 }
 function renderDeviceMode(){
-  const cloud=isCloudDevice(chosen);
+  const cloud=isCloudDevice(chosen),meter=isMeter(chosen);
   $("cloudDeviceSection").classList.toggle("hidden",!cloud);
-  $("scriptDeviceContent").classList.toggle("hidden",cloud);
-  $("scriptDeviceSettings").classList.toggle("hidden",cloud);
-  $("openSettingsBtn").classList.toggle("hidden",cloud);
+  $("scriptDeviceContent").classList.toggle("hidden",cloud||meter);
+  $("scriptDeviceSettings").classList.toggle("hidden",cloud||meter);
+  $("openSettingsBtn").classList.toggle("hidden",cloud||meter);
   if(cloud){renderPowerLatest();renderCloudPage()}
 }
 function renderCloudUI(){
@@ -1695,6 +1784,26 @@ function toggleCloudDevice(d){
   return switchCloudDevice(d,!cloudStates.get(d.id).relay_on);
 }
 
+function createMeterCard(c){
+  const d=c.device,r=latestPower.get(powerKey(d.id,0)),fresh=freshPower(r);
+  const el=sensorText("article","dashboard-tile meter-tile sensor-card","");
+  el.dataset.state=fresh?"measured":"unknown";
+  const head=sensorText("div","device-head","");const open=sensorText("button","device-open",d.name);open.type="button";open.disabled=dashboardEditing;
+  open.onclick=e=>{e.stopPropagation();if(!dashboardEditing)openDevice(d,0)};head.append(open);
+  const total=sensorText("div","meter-total",fresh?powerFmt(r.power_w)+" W":"– W");
+  const phases=sensorText("div","meter-phases-mini","");
+  for(let i=1;i<=3;i++){
+    const p=meterPhaseSample(d,i),cell=sensorText("div","","");cell.append(sensorText("span","small-muted","L"+i),sensorText("strong","",p?powerFmt(p.power_w)+" W":"–"));phases.append(cell);
+  }
+  const actions=sensorText("div","device-actions","");actions.append(sensorText("span","status "+(fresh?"online":"offline"),fresh?uiText("Tuore mittaus","Recent measurement"):uiText("Ei tuoretta mittausta","No recent measurement")));
+  const foot=sensorText("div","tile-details","");foot.append(sensorText("div","device-model",uiText("Laite: ","Device: ")+"Shelly Pro 3EM"),sensorText("div","",r?uiText("Mitattu: ","Measured: ")+powerTime(r.measured_at):uiText("Ei mittausta","No measurement")));
+  el.append(head,total,phases,actions,foot);
+  if(dashboardEditing){
+    const rename=sensorText("button","rename-action",uiText("Muuta laitteen nimeä","Rename device"));rename.type="button";rename.onclick=e=>{e.stopPropagation();if(dashboardEditing)return renameDevice(d)};el.append(rename,createPlaceControl(d,1));
+  }
+  el.onclick=()=>{if(!dashboardEditing)openDevice(d,0)};
+  return el;
+}
 function createRelayCard(c){
   const d=c.device,i=c.channel,count=c.count;
   const cloud=isCloudDevice(d),report=relayReports.get(d.id),[label,cls]=cloud?cloudBadge(d):relayBadge(report,i,count);
@@ -1788,7 +1897,7 @@ function renderDashboard(focusKey,focusAction){
   const cards=dashboardCards();
   $("placeEmpty").textContent=cards.length||!activeUser||!deviceRows.length?"":uiText("Tässä käyttöpaikassa ei ole vielä kortteja. Siirrä laite tänne toisen paikan muokkaustilassa.","No cards in this location yet. Move a device here in another location's edit mode.");
   for(let n=0;n<cards.length;n++){
-    const c=cards[n],el=c.device?createRelayCard(c):createSensorCard(c.sensor);
+    const c=cards[n],el=c.device?(isMeter(c.device)?createMeterCard(c):createRelayCard(c)):createSensorCard(c.sensor);
     el.dataset.key=c.key;el.dataset.size=dashboardLayout.sizes[c.key]||"normal";
     if(dashboardEditing){
       el.draggable=true;
@@ -2004,13 +2113,14 @@ async function select(d,day=localDateString(),channel=0){
 if(operationBusy())return;
 const generation=sessionGeneration;
 if(activeUser&&placeState.active!==placeForDevice(d.id)){placeState.active=placeForDevice(d.id);savePlaces()}
-chosen=d;resetPlusTimer(isPlusCloud(d)?d.id:null);resetNativeTimers(isNativeCloud(d)?d.id:null);current=null;activeChannel=Number.isInteger(channel)&&channel>=0&&channel<3?channel:0;channelDrafts=[];
+chosen=d;resetPlusTimer(isPlusCloud(d)?d.id:null);resetNativeTimers(isNativeCloud(d)?d.id:null);current=null;activeChannel=!isMeter(d)&&Number.isInteger(channel)&&channel>=0&&channel<3?channel:0;channelDrafts=[];
 showChannelTabs();clearScheduleView();
 if(!validViewDate(day))day=localDateString();
 if(scheduleDate!==day){priceData=[];scheduleDate="";}
 $("priceDate").value=day;syncDateControls();$("devicePageTitle").textContent=d.name;$("settingsPageTitle").textContent=d.name+uiText(" – asetukset"," – settings");$("devicePageMeta").innerHTML="";
 [[uiText("Malli","Model"),d.model||"–"],["Firmware",d.firmware||"–"],[uiText("Yhteystila","Connection"),status(d.last_seen_at)[0]],[uiText("Viimeisin yhteys","Last connection"),date(d.last_seen_at)]].forEach(([a,b])=>{let x=document.createElement("div"),s=document.createElement("small"),v=document.createElement("strong");s.textContent=a;v.textContent=b;x.append(s,v);$("devicePageMeta").append(x)});
 showPage("devicePage");resetPowerView();renderDeviceMode();if(typeof window!=="undefined"&&typeof window.scrollTo==="function")window.scrollTo(0,0);
+if(isMeter(d)){await loadPowerLatest();return}
 if(isCloudDevice(d)){await Promise.all([loadCloudStatus(),isNativeCloud(d)?loadNativeTimers(d.id):loadPlusTimer(d.id),loadCountdowns()]);return}
 await loadConfig();
 if(generation!==sessionGeneration||chosen?.id!==d.id||!current)return;
@@ -2018,7 +2128,7 @@ if(!priceData.length||scheduleDate!==day)await loadPrices();
 if(generation===sessionGeneration&&chosen?.id===d.id&&priceData.length&&scheduleDate===$("priceDate").value)calculateSchedule();
 }
 async function loadConfig(){
-if(!chosen||operationBusy())return;msg("detailMessage",uiText("Haetaan asetuksia…","Loading settings…"));
+if(!chosen||isMeter(chosen)||operationBusy())return;msg("detailMessage",uiText("Haetaan asetuksia…","Loading settings…"));
 const deviceId=chosen.id,generation=sessionGeneration;
 const {data,error}=await db.from("device_configs").select("version,config,updated_at").eq("device_id",deviceId).maybeSingle();
 if(generation!==sessionGeneration||chosen?.id!==deviceId)return;
@@ -2095,6 +2205,7 @@ function clearScheduleView(){
   $("scheduleRows").innerHTML=uiText('<tr><td colspan="4" class="muted" style="padding:10px">Ei laskettua suunnitelmaa.</td></tr>',"<tr><td colspan=\"4\" class=\"muted\" style=\"padding:10px\">No calculated schedule.</td></tr>");
 }
 async function saveControllerSettings(){
+if(isMeter(chosen))return;
   if(operationBusy())return;
   if(!chosen){msg("controllerSettingsMessage",uiText("Valitse ensin laite.","Select a device first."),"error");return}
   if(!current){msg("controllerSettingsMessage",uiText("Laitteen asetuksia ei ole ladattu.","Device settings not loaded."),"error");return}
@@ -2147,6 +2258,7 @@ async function savePro3Settings(){
   finally{$("saveControllerSettingsBtn").disabled=false;showChannelTabs();}
 }
 async function save(){
+if(isMeter(chosen))return;
 if(manualWriteRunning||isPro3()||!current||!chosen)return;
 let config;try{config=JSON.parse($("configEditor").value);if(!config||Array.isArray(config)||typeof config!=="object")throw Error(uiText("Asetusten pitää olla JSON-objekti.","Settings must be a JSON object."))}catch(e){msg("detailMessage",uiText("JSON-virhe: ","JSON error: ")+e.message,"error");return}
 if(equalSettings(config,current.config)){msg("detailMessage",uiText("Asetukset ovat ennallaan. Manuaalivalinnat säilytetään.","Settings unchanged. Manual selections retained."),"success");return}
@@ -2626,6 +2738,12 @@ if(typeof setInterval==="function")setInterval(()=>{
 $("openPowerBtn").onclick=()=>$("powerSection").scrollIntoView({behavior:"smooth",block:"start"});
 for(const [kind,id] of Object.entries(POWER_PERIOD_BUTTONS))$(id).onclick=()=>{powerPeriod=kind;loadPowerHistory()};
 $("powerRefresh").onclick=()=>{loadPowerLatest();loadPowerHistory()};
+$("meterHistoryChannel").onchange=()=>{
+  if(!isMeter(chosen))return;
+  const value=Number($("meterHistoryChannel").value);
+  if(!Number.isInteger(value)||value<0||value>3)return;
+  meterHistoryChannel=value;loadPowerHistory();
+};
 $("cloudDeviceToggle").onclick=()=>{if(isCloudDevice(chosen))return toggleCloudDevice(chosen)};
 for(const id of ["cloudTimerH","cloudTimerM","cloudTimerS"])$(id).addEventListener("input",()=>renderCloudPage());
 $("cloudTimerStart").onclick=()=>{
