@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shelly Control</title>
-<meta name="application-version" content="PWA 4">
+<meta name="application-version" content="PWA 5">
 <meta name="theme-color" content="#192631">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -455,6 +455,13 @@ html[data-theme="dark"] .meter-phases th,html[data-theme="dark"] .meter-phases t
 .meter-hour-label{height:21px;font-size:10px;line-height:21px;text-align:center;white-space:nowrap;color:inherit}
 html[data-theme="dark"] .meter-hour-track{background:#2b3c4b}html[data-theme="dark"] .meter-hour-fill{background:#6bacd6}html[data-theme="dark"] .meter-hour-fill.partial{background:#607d95}
 @media(max-width:600px){.meter-phases{font-size:12px}.meter-phases th,.meter-phases td{padding:7px 4px}.meter-hour-chart{gap:2px}.meter-hour-label{font-size:9px}.meter-phases-mini{font-size:11px}.meter-phases-mini strong{font-size:11px}}
+/* On-demand meter cloud reads, separate from saved energy history. */
+.meter-tile .meter-refresh{font-size:12px;padding:6px 9px;margin:0;white-space:nowrap;min-height:32px}
+.meter-live-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 8px}
+.meter-live-actions button{margin:0;min-height:36px}
+#meterLiveToggle[aria-pressed="true"]{background:#176c48;color:#fff;border-color:#22865a}
+.meter-live-note{overflow-wrap:anywhere}
+@media(max-width:600px){.meter-tile .meter-refresh{font-size:11px;padding:5px 7px;min-height:36px}.meter-tile .device-actions{gap:4px}}
 </style></head><body><main>
 <div class="topbar"><h1>Shelly-ohjaus</h1><div id="homeTopActions" class="top-actions hidden">
 <button id="refreshBtn" class="compact-action" type="button" title="Päivitä laitteiden yhteystiedot, lämpömittarit ja spot-hinnat">↻ Päivitä</button><button id="logoutBtn" class="quiet-action" type="button">Kirjaudu ulos</button>
@@ -596,6 +603,7 @@ html[data-theme="dark"] .meter-hour-track{background:#2b3c4b}html[data-theme="da
 </div><section id="powerSection" class="card hidden">
 <h2>Kulutus</h2>
 <div id="meterPhaseSection" class="hidden">
+<div class="meter-live-actions"><button id="meterLiveToggle" class="compact-action" type="button" aria-pressed="false">Live OFF</button><span id="meterLiveStatus" class="small-muted" role="status"></span></div>
 <table class="meter-phases"><thead><tr><th id="meterPhaseHeading" scope="col">Vaihe</th><th id="meterPowerHeading" scope="col">Teho (W)</th><th id="meterVoltageHeading" scope="col">Jännite (V)</th><th id="meterCurrentHeading" scope="col">Virta (A)</th></tr></thead><tbody id="meterPhaseRows"></tbody></table>
 </div>
 <div id="meterHistorySelector" class="meter-history-selector hidden"><label id="meterHistoryLabel" for="meterHistoryChannel">Kulutuskanava</label><select id="meterHistoryChannel"><option id="meterTotalOption" value="0">Yhteensä</option><option value="1">L1</option><option value="2">L2</option><option value="3">L3</option></select></div>
@@ -969,7 +977,32 @@ function freshPower(r,now=Date.now()){
 function powerTime(t){
   return new Date(t).toLocaleString(uiText("fi-FI","en-GB"),{timeZone:"Europe/Helsinki",day:"numeric",month:"numeric",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 }
+// Cloud readings are transient UI data, never inserted into latestPower or energy history.
+const METER_LIVE_MS=5000, METER_CLOUD_MAX_AGE=5*60000;
+let meterCloudReadings=new Map(),meterCloudErrors=new Map(),meterPending=null,meterLiveRun=null;
+function meterCloudSnapshot(d){
+  if(!isMeter(d))return null;
+  const r=meterCloudReadings.get(d.id),t=Date.parse(r?.checked_at);
+  const stored=Date.parse(latestPower.get(powerKey(d.id,0))?.measured_at);
+  return r&&Number.isFinite(t)&&Date.now()-t<=METER_CLOUD_MAX_AGE&&t-Date.now()<=300000&&
+    (meterLiveRun?.id===d.id||!Number.isFinite(stored)||t>=stored)?r:null;
+}
+function meterQueryTime(t){
+  return new Date(t).toLocaleTimeString(uiText("fi-FI","en-GB"),{timeZone:"Europe/Helsinki",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+}
+function meterReading(d,channel=0){
+  const cloud=meterCloudSnapshot(d);
+  if(cloud)return {r:channel===0?cloud:cloud.phases[channel-1],fresh:true,cloud};
+  const r=latestPower.get(powerKey(d.id,channel));
+  return {r,fresh:freshPower(r),cloud:null};
+}
+function meterReadingTime(s){
+  if(s.cloud)return uiText("Pilvestä haettu: ","Cloud checked: ")+meterQueryTime(s.cloud.checked_at);
+  return s.r?uiText("Mitattu: ","Measured: ")+powerTime(s.r.measured_at):uiText("Ei mittausta","No measurement");
+}
 function meterPhaseSample(d,channel){
+  const cloud=meterCloudSnapshot(d);
+  if(cloud)return cloud.phases[channel-1]||null;
   const total=latestPower.get(powerKey(d.id,0)),r=latestPower.get(powerKey(d.id,channel));
   return freshPower(total)&&freshPower(r)&&r.measured_at===total.measured_at?r:null;
 }
@@ -979,6 +1012,13 @@ function renderMeterPhases(){
   $("meterHistorySelector").classList.toggle("hidden",!meter);
   $("meterPhaseRows").textContent="";
   if(!meter)return;
+  const live=meterLiveRun?.id===chosen.id;
+  const pending=meterPending?.id===chosen.id;
+  $("meterLiveToggle").textContent=live?"Live ON":"Live OFF";
+  $("meterLiveToggle").setAttribute("aria-pressed",String(live));
+  $("meterLiveToggle").disabled=!live&&(!!meterPending||chosen.enabled===false);
+  $("meterLiveStatus").textContent=meterCloudErrors.get(chosen.id)||
+    (pending?uiText("Haetaan tehoa…","Reading power…"):live?uiText("Päivitys 5 s välein","Refresh every 5 s"):"");
   $("meterPhaseHeading").textContent=uiText("Vaihe","Phase");
   $("meterPowerHeading").textContent=uiText("Teho (W)","Power (W)");
   $("meterVoltageHeading").textContent=uiText("Jännite (V)","Voltage (V)");
@@ -999,11 +1039,12 @@ function renderPowerLatest(){
   $("powerSection").classList.toggle("hidden",!visible);
   $("openPowerBtn").classList.toggle("hidden",!visible||isMeter(chosen));
   if(!visible)return;
-  const r=latestPower.get(powerKey(chosen.id,activeChannel)),fresh=freshPower(r);
+  const sample=isMeter(chosen)?meterReading(chosen,0):null;
+  const r=sample?sample.r:latestPower.get(powerKey(chosen.id,activeChannel)),fresh=sample?sample.fresh:freshPower(r);
   $("powerNow").textContent=fresh?powerFmt(r.power_w)+" W":"– W";
   $("powerElectrical").textContent=fresh?[Number.isFinite(r.voltage_v)?powerFmt(r.voltage_v,1)+" V":"",Number.isFinite(r.current_a)?powerFmt(r.current_a,2)+" A":""].filter(Boolean).join(" · "):"";
-  $("powerSampleTime").textContent=r?uiText("Mittaus ","Measurement ")+powerTime(r.measured_at)+(fresh?"":uiText(" · Ei tuoretta mittausta"," · No recent measurement")):uiText("Ei mittausta","No measurement");
-  if(powerLatestFailed)$("powerSampleTime").textContent=uiText("Tehotietojen päivitys epäonnistui","Power update failed");
+  $("powerSampleTime").textContent=sample?.cloud?meterReadingTime(sample):r?uiText("Mittaus ","Measurement ")+powerTime(r.measured_at)+(fresh?"":uiText(" · Ei tuoretta mittausta"," · No recent measurement")):uiText("Ei mittausta","No measurement");
+  if(!sample?.cloud&&powerLatestFailed)$("powerSampleTime").textContent=uiText("Tehotietojen päivitys epäonnistui","Power update failed");
 }
 async function loadPowerLatest(){
   if(!activeUser||powerLatestLoading===sessionGeneration)return;
@@ -1673,14 +1714,14 @@ function renderCloudUI(){
   else if(activePage==="devicePage"&&isCloudDevice(chosen))renderCloudPage();
 }
 function validCloudJob(job){return job.gen===sessionGeneration&&job.user===activeUser&&!!activeUser&&cloudPending===job}
-async function cloudCall(body,job){
+async function cloudCall(body,job,functionName="shelly-cloud",wanted=()=>true){
   // Wait from the previous request's completion, not its start. The
   // function may spend time on authentication before contacting Shelly.
   const delay=Math.max(0,lastCloudCall+CLOUD_REQUEST_GAP-Date.now());
   if(delay)await new Promise(resolve=>setTimeout(resolve,delay));
-  if(!validCloudJob(job))throw new Error(uiText("Istunto vaihtui","Session changed"));
+  if(!validCloudJob(job)||!wanted())throw new Error(uiText("Istunto vaihtui","Session changed"));
   try{
-    const {data,error}=await db.functions.invoke("shelly-cloud",{body});
+    const {data,error}=await db.functions.invoke(functionName,{body});
     if(!validCloudJob(job))throw new Error(uiText("Istunto vaihtui","Session changed"));
     if(error||!data?.success){
       const failure=new Error(uiText("Pilvipyyntö epäonnistui","Cloud request failed")),code=error?.context?.status;
@@ -1784,8 +1825,79 @@ function toggleCloudDevice(d){
   return switchCloudDevice(d,!cloudStates.get(d.id).relay_on);
 }
 
+function renderMeterUI(){
+  if(!activeUser)return;
+  if(activePage==="homePage"&&!dashboardEditing)renderDashboard();
+  else if(activePage==="devicePage"&&isMeter(chosen))renderPowerLatest();
+}
+function stopMeterLive(){
+  const run=meterLiveRun;
+  meterLiveRun=null;
+  if(run?.timer!=null)clearTimeout(run.timer);
+}
+function meterContextValid(request){
+  if(request.cancelled||!activeUser||request.gen!==sessionGeneration||request.page!==activePage||document.hidden||
+     !deviceRows.some(d=>d.id===request.id&&isMeter(d)&&d.enabled!==false))return false;
+  if(request.run&&meterLiveRun!==request.run)return false;
+  return request.page==="devicePage"?chosen?.id===request.id&&isMeter(chosen):
+    request.page==="homePage"&&!dashboardEditing&&dashboardCards().some(c=>c.device?.id===request.id);
+}
+function validMeterResponse(data,id){
+  return data?.success===true&&data.device_id===id&&data.model===METER_MODEL&&data.online===true&&
+    Number.isFinite(Date.parse(data.checked_at))&&Number.isFinite(data.power_w)&&
+    Array.isArray(data.phases)&&data.phases.length===3&&
+    data.phases.every((p,i)=>p.phase===i+1&&["power_w","voltage_v","current_a"].every(k=>Number.isFinite(p[k])));
+}
+function requestMeterNow(d,run=null){
+  if(!isMeter(d)||!activeUser||meterPending)return Promise.resolve(false);
+  const request={id:d.id,gen:sessionGeneration,page:activePage,run};
+  const wanted=()=>meterPending===request&&meterContextValid(request);
+  if(!meterContextValid(request))return Promise.resolve(false);
+  meterPending=request;meterCloudErrors.delete(d.id);renderMeterUI();
+  return (async()=>{
+    try{
+      // Wait for the existing Plug job rather than making simultaneous cloud calls.
+      while(cloudPending){await cloudPending.promise;if(!wanted())return false}
+      if(!wanted())return false;
+      const ok=await startCloudJob("meter",async job=>{
+        const data=await cloudCall({device_id:d.id},job,"shelly-3em-live",wanted);
+        if(!wanted()||!validCloudJob(job))return false;
+        if(!validMeterResponse(data,d.id))throw Error("Invalid meter response");
+        meterCloudReadings.set(d.id,data);return true;
+      });
+      if(!wanted())return false;
+      if(!ok)throw Error("Meter request failed");
+      return true;
+    }catch(e){
+      if(wanted()){
+        meterCloudReadings.delete(d.id);
+        meterCloudErrors.set(d.id,uiText("Pilvihaku epäonnistui","Cloud refresh failed"));
+      }
+      return false;
+    }finally{
+      if(meterPending===request){meterPending=null;renderMeterUI()}
+    }
+  })();
+}
+async function meterLiveTick(run){
+  if(meterLiveRun!==run||document.hidden||activePage!=="devicePage"||chosen?.id!==run.id||
+     !activeUser||run.gen!==sessionGeneration){
+    if(meterLiveRun===run){stopMeterLive();renderMeterUI()}return;
+  }
+  const ok=await requestMeterNow(chosen,run);
+  if(meterLiveRun!==run)return;
+  if(!ok){stopMeterLive();renderMeterUI();return}
+  // Schedule from completion; slow or failed requests never accumulate.
+  run.timer=setTimeout(()=>meterLiveTick(run),METER_LIVE_MS);
+}
+function toggleMeterLive(){
+  if(meterLiveRun){stopMeterLive();renderMeterUI();return}
+  if(!isMeter(chosen)||chosen.enabled===false||activePage!=="devicePage"||document.hidden||!activeUser||meterPending)return;
+  const run={id:chosen.id,gen:sessionGeneration,timer:null};
+  meterLiveRun=run;meterLiveTick(run);
+}
 function createMeterCard(c){
-  const d=c.device,r=latestPower.get(powerKey(d.id,0)),fresh=freshPower(r);
+  const d=c.device,sample=meterReading(d),{r,fresh,cloud}=sample;
   const el=sensorText("article","dashboard-tile meter-tile sensor-card","");
   el.dataset.state=fresh?"measured":"unknown";
   const head=sensorText("div","device-head","");const open=sensorText("button","device-open",d.name);open.type="button";open.disabled=dashboardEditing;
@@ -1795,8 +1907,15 @@ function createMeterCard(c){
   for(let i=1;i<=3;i++){
     const p=meterPhaseSample(d,i),cell=sensorText("div","","");cell.append(sensorText("span","small-muted","L"+i),sensorText("strong","",p?powerFmt(p.power_w)+" W":"–"));phases.append(cell);
   }
-  const actions=sensorText("div","device-actions","");actions.append(sensorText("span","status "+(fresh?"online":"offline"),fresh?uiText("Tuore mittaus","Recent measurement"):uiText("Ei tuoretta mittausta","No recent measurement")));
-  const foot=sensorText("div","tile-details","");foot.append(sensorText("div","device-model",uiText("Laite: ","Device: ")+"Shelly Pro 3EM"),sensorText("div","",r?uiText("Mitattu: ","Measured: ")+powerTime(r.measured_at):uiText("Ei mittausta","No measurement")));
+  const actions=sensorText("div","device-actions","");
+  actions.append(sensorText("span","status "+(fresh?"online":"offline"),cloud?uiText("Pilvestä","Cloud"):fresh?uiText("Tuore mittaus","Recent measurement"):uiText("Ei tuoretta mittausta","No recent measurement")));
+  const refresh=sensorText("button","compact-action meter-refresh",meterPending?.id===d.id?uiText("Haetaan…","Reading…"):uiText("↻ Päivitä","↻ Refresh"));
+  refresh.type="button";refresh.disabled=dashboardEditing||!!meterPending||d.enabled===false;
+  refresh.setAttribute("aria-label",uiText("Päivitä hetkellinen teho","Refresh instantaneous power"));
+  refresh.onclick=e=>{e.stopPropagation();if(!refresh.disabled)return requestMeterNow(d)};actions.append(refresh);
+  const foot=sensorText("div","tile-details","");
+  foot.append(sensorText("div","device-model",uiText("Laite: ","Device: ")+"Shelly Pro 3EM"),sensorText("div","",meterReadingTime(sample)));
+  if(meterCloudErrors.has(d.id))foot.append(sensorText("div","small-muted meter-live-note",meterCloudErrors.get(d.id)));
   el.append(head,total,phases,actions,foot);
   if(dashboardEditing){
     const rename=sensorText("button","rename-action",uiText("Muuta laitteen nimeä","Rename device"));rename.type="button";rename.onclick=e=>{e.stopPropagation();if(dashboardEditing)return renameDevice(d)};el.append(rename,createPlaceControl(d,1));
@@ -2051,6 +2170,8 @@ function showHomeActions(visible){
   $("editDashboardBtn").classList.toggle("hidden",!visible);
 }
 function showPage(name){
+  if(name!==activePage&&meterPending)meterPending.cancelled=true;
+  if(name!=="devicePage")stopMeterLive();
   showHomeActions(name==="homePage"&&!!activeUser);
   if(name!=="devicePage")powerRequest++;
   activePage=name;
@@ -2111,6 +2232,8 @@ async function openDevice(d,channel=0){
 }
 async function select(d,day=localDateString(),channel=0){
 if(operationBusy())return;
+if(meterPending)meterPending.cancelled=true;
+stopMeterLive();
 const generation=sessionGeneration;
 if(activeUser&&placeState.active!==placeForDevice(d.id)){placeState.active=placeForDevice(d.id);savePlaces()}
 chosen=d;resetPlusTimer(isPlusCloud(d)?d.id:null);resetNativeTimers(isNativeCloud(d)?d.id:null);current=null;activeChannel=!isMeter(d)&&Number.isInteger(channel)&&channel>=0&&channel<3?channel:0;channelDrafts=[];
@@ -2616,6 +2739,7 @@ function localDateString(){const parts=new Intl.DateTimeFormat("en-CA",{timeZone
 let pagesReady=false;
 function userKey(session){return session?.user?.id||session?.user?.email||null}
 function clearUserState(){
+  stopMeterLive();meterCloudReadings.clear();meterCloudErrors.clear();meterPending=null;
   plusCountdowns.clear();countdownLoading=null;countdownRetryAfter=0;plusCloudLinks.clear();cloudStates.clear();cloudNotes.clear();cloudReadErrors.clear();cloudUnconfirmed.clear();cloudPending=null;lastCloudCall=0;resetPlusTimer();
   if(cloudTimerWake!==null&&typeof window.clearTimeout==="function")window.clearTimeout(cloudTimerWake);cloudTimerWake=null;resetNativeTimers();
   latestPower.clear();powerLatestFailed=false;powerLatestLoading=null;powerRequest++;
@@ -2735,6 +2859,11 @@ if(typeof setInterval==="function")setInterval(()=>{
   if(activeUser&&activePage==="devicePage"&&!document.hidden){if(isCloudDevice(chosen)){loadCloudStatus(chosen.id);if(isNativeCloud(chosen))loadNativeTimers(chosen.id);if(isPlusCloud(chosen)){loadPowerLatest();loadCountdowns()}}else{updateCurrentHour();loadPowerLatest()}}
   if(activeUser&&viewReady&&activePage==="homePage"&&!document.hidden&&!dashboardEditing){loadDevices(true);loadSensors()}
 },60000);
+$("meterLiveToggle").onclick=toggleMeterLive;
+if(typeof document.addEventListener==="function")document.addEventListener("visibilitychange",()=>{
+  if(document.hidden){if(meterPending)meterPending.cancelled=true;stopMeterLive();renderMeterUI()}
+});
+if(typeof window!=="undefined"&&typeof window.addEventListener==="function")window.addEventListener("pagehide",()=>{if(meterPending)meterPending.cancelled=true;stopMeterLive()});
 $("openPowerBtn").onclick=()=>$("powerSection").scrollIntoView({behavior:"smooth",block:"start"});
 for(const [kind,id] of Object.entries(POWER_PERIOD_BUTTONS))$(id).onclick=()=>{powerPeriod=kind;loadPowerHistory()};
 $("powerRefresh").onclick=()=>{loadPowerLatest();loadPowerHistory()};
