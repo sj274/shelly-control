@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Shelly Control</title>
-<meta name="application-version" content="PWA 7">
+<meta name="application-version" content="PWA 8">
 <meta name="theme-color" content="#192631">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
@@ -483,6 +483,12 @@ button.relay-state-button .card-power { margin-left:auto; }
 @media(max-width:600px){
   #dashboardGrid button.relay-state-button{min-height:44px;padding:8px 7px;font-size:14px;gap:6px;}
 }
+/* Historical calendar day selection, compact on phones. */
+.power-date-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+.power-date-picker label{font-size:13px;font-weight:600;margin:0}
+.power-date-picker input[type=date]{box-sizing:border-box;width:auto;max-width:100%;min-height:40px;padding:7px 10px;margin:0}
+.power-date-picker input.active-day{border-color:#1769aa;box-shadow:0 0 0 1px #1769aa}
+html[data-theme="dark"] .power-date-picker input.active-day{border-color:#80baff;box-shadow:0 0 0 1px #80baff}
 </style></head><body><main>
 <div class="topbar"><h1>Shelly-ohjaus</h1><div id="homeTopActions" class="top-actions hidden">
 <button id="refreshBtn" class="compact-action" type="button" title="Päivitä laitteiden yhteystiedot, lämpömittarit ja spot-hinnat">↻ Päivitä</button><button id="logoutBtn" class="quiet-action" type="button">Kirjaudu ulos</button>
@@ -638,9 +644,10 @@ button.relay-state-button .card-power { margin-left:auto; }
 <button id="powerPrev" type="button" class="secondary" aria-pressed="false">Edellinen kk</button>
 <button id="powerRefresh" type="button" class="compact-action">↻ Päivitä</button>
 </div>
+<div class="power-date-picker"><label id="powerDateLabel" for="powerDate">Valitse päivä</label><input id="powerDate" type="date" aria-labelledby="powerDateLabel"></div>
 <div class="power-metrics">
 <div class="power-metric"><small>Viimeisin teho</small><strong id="powerNow">– W</strong><div id="powerElectrical" class="small-muted"></div><div id="powerSampleTime" class="small-muted"></div></div>
-<div class="power-metric"><small>Jakson kulutus</small><strong id="powerEnergy">– kWh</strong></div>
+<div class="power-metric"><small id="powerEnergyLabel">Jakson kulutus</small><strong id="powerEnergy">– kWh</strong></div>
 </div>
 <div id="powerHistoryMessage" role="status"></div><div id="powerDaily" aria-label="Päivittäinen kulutus"></div>
 </section>
@@ -694,7 +701,7 @@ button.relay-state-button .card-power { margin-left:auto; }
 (() => {
 const SUPABASE_URL="https://yunhqourxnobwtglmnqd.supabase.co";
 // Lisää tähän Supabasen Project Settings -> API Keys -kohdan sb_publishable_... -avain.
-const SUPABASE_PUBLISHABLE_KEY="sb_publishable_UrDZVZbqBmWKWG6UvsTFPQ_IpHpkB7t";
+const SUPABASE_PUBLISHABLE_KEY="Lsb_publishable_UrDZVZbqBmWKWG6UvsTFPQ_IpHpkB7t";
 const $=id=>document.getElementById(id);let db=null,chosen=null,current=null;
 
 const readPref=key=>{try{return localStorage.getItem(key)}catch(e){return null}};
@@ -986,7 +993,7 @@ function setDashboardEditing(value){
 }
 // Tehomittaukset ovat vain luettavia. Ne eivät muuta ohjausasetuksia.
 let latestPower=new Map(),powerLatestFailed=false,powerLatestLoading=null;
-let powerRequest=0,powerPeriod="today",meterHistoryChannel=0;
+let powerRequest=0,powerPeriod="today",powerSelectedDate="",meterHistoryChannel=0;
 function powerHistoryChannel(){return isMeter(chosen)?meterHistoryChannel:activeChannel}
 const POWER_STALE_MS=12*60000,POWER_GAP_MS=15*60000;
 const powerKey=(id,channel)=>id+":"+channel;
@@ -1089,7 +1096,7 @@ async function loadPowerLatest(){
     renderPowerLatest();
     const stamp=meterId?latestPower.get(powerKey(meterId,0))?.measured_at:null;
     if(!powerLatestFailed&&meterId&&chosen?.id===meterId&&stamp&&stamp!==prior&&
-       (powerPeriod==="today"||powerPeriod==="last24")&&!$("powerRefresh").disabled)loadPowerHistory();
+       (powerPeriod==="today"||powerPeriod==="last24"||powerPeriod==="date"&&powerSelectedDate===powerDay(Date.now()))&&!$("powerRefresh").disabled)loadPowerHistory();
   }
 }
 const powerDateFormat=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Helsinki",year:"numeric",month:"2-digit",day:"2-digit"});
@@ -1102,9 +1109,14 @@ function powerMidnight(day){
   const local=Date.UTC(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second);
   return utc-(local-utc);
 }
-function powerRange(kind,now=Date.now()){
+function powerRange(kind,now=Date.now(),selectedDay=""){
   const today=powerDay(now),first=today.slice(0,7)+"-01";
   let startDay=today,endDay=shiftDate(today,1);
+  if(kind==="date"){
+    // Reject invalid or future dates; UI only accepts real local calendar dates.
+    if(!validViewDate(selectedDay)||selectedDay>today)throw new Error("Invalid consumption day");
+    startDay=selectedDay;endDay=shiftDate(selectedDay,1);
+  }
   if(kind==="last24")startDay=powerDay(now-86400000);
   if(kind==="week")startDay=shiftDate(today,-6);
   if(kind==="month")startDay=first;
@@ -1186,7 +1198,7 @@ function renderPowerHistory(result,range){
   $("powerHistoryMessage").textContent=notes.join(" ");
   const chart=$("powerDaily");chart.innerHTML="";
   chart.setAttribute("aria-label",range.hourly?uiText("Tuntikohtainen kulutus","Hourly consumption"):uiText("Päivittäinen kulutus","Daily consumption"));
-  if(range.hourly){renderMeterHours(chart,result);return}
+  if(range.hourly){if(result.covered>0)renderMeterHours(chart,result);return}
   if(result.days.length<=1)return;
   const max=Math.max(0.001,...result.days.map(d=>d.wh));
   for(const d of result.days){
@@ -1221,13 +1233,29 @@ function renderMeterHours(host,result){
   if(result.days.some(d=>d.covered>0&&d.covered<d.end-d.start-1000))host.append(sensorText("p","small-muted",uiText("* Osittainen tunti.","* Partial hour.")));
 }
 const POWER_PERIOD_BUTTONS={today:"powerToday",last24:"powerLast24",week:"powerWeek",month:"powerMonth",prev:"powerPrev"};
+function renderPowerDateControls(){
+  const input=$("powerDate");
+  input.max=powerDay(Date.now());
+  input.value=powerPeriod==="date"?powerSelectedDate:"";
+  input.classList.toggle("active-day",powerPeriod==="date");
+  $("powerDateLabel").textContent=uiText("Valitse päivä","Select date");
+  $("powerEnergyLabel").textContent=powerPeriod==="date"?
+    uiText("Kulutus ","Consumption ")+powerSelectedDate.slice(8)+"."+powerSelectedDate.slice(5,7)+"."+powerSelectedDate.slice(0,4):
+    uiText("Jakson kulutus","Period consumption");
+}
+function selectPowerDate(day){
+  if(!day){powerPeriod="today";powerSelectedDate="";return loadPowerHistory()}
+  if(!validViewDate(day)||day>powerDay(Date.now())){renderPowerDateControls();return}
+  powerPeriod="date";powerSelectedDate=day;return loadPowerHistory();
+}
 async function loadPowerHistory(){
   const req=++powerRequest,gen=sessionGeneration,id=chosen?.id,channel=powerHistoryChannel();
   if(!id||!hasPower(chosen,activeChannel)||activePage!=="devicePage")return;
   const isCurrent=()=>req===powerRequest&&gen===sessionGeneration&&chosen?.id===id&&powerHistoryChannel()===channel&&activePage==="devicePage";
   for(const [kind,button] of Object.entries(POWER_PERIOD_BUTTONS))$(button).setAttribute("aria-pressed",String(kind===powerPeriod));
-  let range=powerRange(powerPeriod);
-  if(isMeter(chosen)&&(powerPeriod==="today"||powerPeriod==="last24"))range=meterHourlyRange(range);
+  renderPowerDateControls();
+  let range=powerRange(powerPeriod,Date.now(),powerSelectedDate);
+  if(powerPeriod==="date"||isMeter(chosen)&&(powerPeriod==="today"||powerPeriod==="last24"))range=meterHourlyRange(range);
   $("powerEnergy").textContent="– kWh";
   $("powerDaily").innerHTML="";
   $("powerHistoryMessage").textContent=uiText("Haetaan kulutustietoja…","Loading consumption…");
@@ -1239,7 +1267,8 @@ async function loadPowerHistory(){
   finally{if(isCurrent())$("powerRefresh").disabled=false}
 }
 function resetPowerView(){
-  powerRequest++;powerPeriod="today";meterHistoryChannel=0;
+  powerRequest++;powerPeriod="today";powerSelectedDate="";meterHistoryChannel=0;
+  renderPowerDateControls();
   $("powerDaily").innerHTML="";$("powerEnergy").textContent="– kWh";$("powerHistoryMessage").textContent="";
   $("powerRefresh").disabled=false;
   renderPowerLatest();
@@ -3092,7 +3121,8 @@ if(typeof document.addEventListener==="function")document.addEventListener("visi
 });
 if(typeof window!=="undefined"&&typeof window.addEventListener==="function")window.addEventListener("pagehide",()=>{if(meterPending)meterPending.cancelled=true;stopMeterLive();clearAllPlusPowerFollowups()});
 $("openPowerBtn").onclick=()=>$("powerSection").scrollIntoView({behavior:"smooth",block:"start"});
-for(const [kind,id] of Object.entries(POWER_PERIOD_BUTTONS))$(id).onclick=()=>{powerPeriod=kind;loadPowerHistory()};
+for(const [kind,id] of Object.entries(POWER_PERIOD_BUTTONS))$(id).onclick=()=>{powerPeriod=kind;powerSelectedDate="";return loadPowerHistory()};
+$("powerDate").onchange=()=>selectPowerDate($("powerDate").value);
 $("powerRefresh").onclick=()=>{loadPowerLatest();loadPowerHistory()};
 $("meterHistoryChannel").onchange=()=>{
   if(!isMeter(chosen))return;
